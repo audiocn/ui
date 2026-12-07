@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { siteConfig } from "../lib/site";
+import { mountPreviews } from "./previews";
 import { docsPages } from "./routes";
 import { mountShowcase } from "./showcase";
 
@@ -219,6 +220,8 @@ test("the mixer block renders its strips", async ({ page }) => {
 
 test("sound pads play synthesised demo audio", async ({ page }) => {
   await page.goto("/docs/components/sound-pad");
+  // Demo audio renders once the reader reaches for the demo.
+  await page.locator('[data-slot="component-preview"]').first().hover();
   const pad = page.getByRole("button", { name: /Airhorn/u }).first();
   await expect(pad).not.toHaveAttribute("data-loading", "", {
     timeout: 15_000,
@@ -231,6 +234,7 @@ test("soundboard removal is reversible without losing pad order", async ({
   page,
 }) => {
   await page.goto("/docs/blocks/soundboard");
+  await page.locator('[data-slot="component-preview"]').first().hover();
   const board = page.locator('[data-slot="soundboard"]');
   const pads = board.locator("[data-sound-pad]");
   await expect(pads.first()).toBeVisible();
@@ -268,6 +272,7 @@ test("soundboard frees a dropped file once its removal can't be undone", async (
   page,
 }) => {
   await page.goto("/docs/blocks/soundboard");
+  await page.locator('[data-slot="component-preview"]').first().hover();
   const board = page.locator('[data-slot="soundboard"]');
   const pads = board.locator("[data-sound-pad]");
   await expect(pads.first()).toBeVisible();
@@ -313,6 +318,7 @@ test("soundboard rejects non-audio files with inline feedback", async ({
   page,
 }) => {
   await page.goto("/docs/blocks/soundboard");
+  await page.locator('[data-slot="component-preview"]').first().hover();
   const board = page.locator('[data-slot="soundboard"]');
   const pads = board.locator("[data-sound-pad]");
   await expect(pads.first()).toBeVisible();
@@ -427,6 +433,7 @@ test("a 16-strip console meters at full frame rate with no React commits", async
 }) => {
   await countCommits(page);
   await page.goto("/docs/components/mixer");
+  await mountPreviews(page);
   const meter = page.getByRole("meter", { name: "In 16 level" });
   await meter.scrollIntoViewIfNeeded();
   await expect(meter).toBeVisible();

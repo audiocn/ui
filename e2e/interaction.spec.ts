@@ -46,6 +46,8 @@ test("fader values keep their width across the whole range", async ({
   await page.goto("/docs/components/fader#console-faders");
   const preview = page.locator('[data-slot="component-preview"]').nth(1);
   await preview.scrollIntoViewIfNeeded();
+  // The example mounts as it nears the viewport.
+  await expect(preview.getByRole("slider").first()).toBeVisible();
   const layout = () =>
     preview.evaluate((element) =>
       [

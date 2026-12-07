@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { mountPreviews } from "./previews";
 import { publicPages } from "./routes";
 import { mountShowcase } from "./showcase";
 
@@ -114,6 +115,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/docs/components/mixer");
+    await mountPreviews(page);
     const strip = page.getByRole("group", { exact: true, name: "In 1" });
     await strip.scrollIntoViewIfNeeded();
     const box = await strip.boundingBox();
@@ -129,6 +131,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/docs/components/sound-pad");
+    await mountPreviews(page);
     const grid = page.locator('[data-slot="sound-pad-grid"]').first();
     await grid.scrollIntoViewIfNeeded();
     const result = await grid.evaluate((element) => {
@@ -163,6 +166,7 @@ test.describe("on a phone", () => {
 
   test("soundboard pads keep their accent colours", async ({ page }) => {
     await page.goto("/docs/blocks/soundboard");
+    await page.locator('[data-slot="component-preview"]').first().hover();
     const pad = page.locator("[data-sound-pad]").first();
     await expect(pad).toBeVisible({ timeout: 15_000 });
     const accent = await pad.evaluate((element) =>

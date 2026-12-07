@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   DEMO_SOUNDS,
@@ -25,6 +31,56 @@ export interface DemoSoundSource {
   src: AudioBuffer;
 }
 
+/**
+ * Holds a docs preview's demo audio back until the reader reaches for the
+ * demo: pointing at it, touching it or tabbing into it. Synthesising the
+ * tracks and sounds is the heaviest work on the block pages, so a page that is
+ * only read never pays for it.
+ */
+export interface DemoAudioGate {
+  readonly armed: boolean;
+  arm: () => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export const createDemoAudioGate = (): DemoAudioGate => {
+  const listeners = new Set<() => void>();
+  let armed = false;
+  return {
+    arm: () => {
+      if (armed) {
+        return;
+      }
+      armed = true;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    get armed() {
+      return armed;
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
+/** Without a gate, as on the home page, demo audio renders on mount. */
+export const DemoAudioGateContext = createContext<DemoAudioGate | null>(null);
+
+const subscribeNothing = () => () => {
+  // No gate: always armed.
+};
+
+const useArmed = (): boolean => {
+  const gate = useContext(DemoAudioGateContext);
+  const read = () => gate?.armed ?? true;
+  return useSyncExternalStore(gate?.subscribe ?? subscribeNothing, read, read);
+};
+
 const renderTracks = () =>
   Promise.all(
     DEMO_TRACKS.map(async (track) => ({
@@ -41,11 +97,15 @@ const renderSounds = () =>
     }))
   );
 
-/** Runs `render` once on the client and keeps its result. */
+/** Runs `render` once on the client, when armed, and keeps its result. */
 const useRendered = <T>(render: () => Promise<T[]>): T[] => {
+  const armed = useArmed();
   const [items, setItems] = useState<T[]>([]);
 
   useEffect(() => {
+    if (!armed) {
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       try {
@@ -61,7 +121,7 @@ const useRendered = <T>(render: () => Promise<T[]>): T[] => {
     return () => {
       cancelled = true;
     };
-  }, [render]);
+  }, [armed, render]);
 
   return items;
 };

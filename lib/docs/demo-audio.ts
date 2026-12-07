@@ -497,15 +497,21 @@ const encodeWav = (buffer: AudioBuffer): Blob => {
   view.setUint16(34, BITS_PER_SAMPLE, true);
   writeText(36, "data");
   view.setUint32(40, dataSize, true);
-  const data = Array.from({ length: channels }, (_, channel) =>
-    buffer.getChannelData(channel)
-  );
-  let offset = 44;
-  for (let frame = 0; frame < frames; frame += 1) {
-    for (const channelData of data) {
-      const sample = Math.max(-1, Math.min(1, channelData[frame] ?? 0));
-      view.setInt16(offset, Math.round(sample * MAX_16_BIT), true);
-      offset += bytesPerSample;
+  // 16-bit samples, interleaved, written through a typed array instead of a
+  // DataView call per sample. Typed arrays use the platform's byte order, and
+  // every platform browsers run on is little-endian, as WAV requires.
+  const samples = new Int16Array(view.buffer, 44, frames * channels);
+  for (let channel = 0; channel < channels; channel += 1) {
+    const data = buffer.getChannelData(channel);
+    for (let frame = 0; frame < frames; frame += 1) {
+      const sample = data[frame] ?? 0;
+      let clamped = sample;
+      if (sample > 1) {
+        clamped = 1;
+      } else if (sample < -1) {
+        clamped = -1;
+      }
+      samples[frame * channels + channel] = Math.round(clamped * MAX_16_BIT);
     }
   }
   return new Blob([view], { type: "audio/wav" });
