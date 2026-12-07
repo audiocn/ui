@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useIdle } from "@/lib/idle";
+import { cn } from "@/lib/utils";
 
 // WebGL setup and the ogl bundle wait until the page is idle, so the hero
 // text paints and the page hydrates without competing with them.
@@ -31,7 +32,11 @@ export const HeroThreads = () => {
   return (
     <WebThreads
       brightness={0.55}
-      className="animate-in fade-in invert duration-700 dark:invert-0"
+      className={cn(
+        "invert dark:invert-0",
+        // Under reduced motion the threads appear without fading in.
+        !reducedMotion && "animate-in fade-in duration-700"
+      )}
       color1="#ffffff"
       color2="#666666"
       color3="#ffffff"

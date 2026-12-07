@@ -1,6 +1,7 @@
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ClipIndicator } from "@/components/ui/clip-indicator";
 import { LevelMeter } from "@/components/ui/level-meter";
 import { useFrameSource } from "@/hooks/use-frame-source";
 import { createFrameEmitter } from "@/lib/audio/frame-source";
@@ -47,6 +48,9 @@ const countingSource = <T,>() => {
 };
 
 const element = () => ({ current: document.createElement("div") });
+
+const clipCount = () =>
+  document.querySelector("[data-slot='clip-indicator-count']")?.textContent;
 
 describe("useFrameSource with a target", () => {
   afterEach(() => {
@@ -140,5 +144,34 @@ describe("meters follow their visibility", () => {
     );
     setVisible(false);
     expect(live()).toBe(1);
+  });
+
+  it("a clip indicator counts the next clip after pausing mid-clip", () => {
+    vi.useFakeTimers();
+    try {
+      const setVisible = stubVisibility();
+      const { emitter, source } = countingSource<MeterFrame>();
+      const clip = { channels: [{ peakDb: 0, rmsDb: -6 }] };
+      render(<ClipIndicator holdMs={500} showCount source={source} />);
+      setVisible(true);
+      act(() => {
+        emitter.emit(clip);
+      });
+      expect(clipCount()).toBe("1");
+
+      // Scrolled away while still clipping; the hold runs out offscreen.
+      setVisible(false);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      setVisible(true);
+      act(() => {
+        emitter.emit(clip);
+      });
+      expect(clipCount()).toBe("2");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

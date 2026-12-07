@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BarVisualizer } from "@/components/ui/bar-visualizer";
@@ -265,5 +266,46 @@ describe("settled painters request no frames", () => {
 
     setVisible(true);
     expect(vi.getTimerCount()).toBeGreaterThan(0);
+  });
+
+  it("dB readout: keeps working with a caller's ref", () => {
+    const setVisible = stubVisibility();
+    const source = createFrameEmitter<MeterFrame>();
+    const ref = createRef<HTMLSpanElement>();
+    render(<DbReadout ref={ref} source={source} />);
+    setVisible(true);
+    expect(ref.current).toHaveAttribute("data-slot", "db-readout");
+
+    act(() => {
+      source.emit({ channels: [{ peakDb: -12 }] });
+    });
+    advance(300);
+    expect(ref.current).toHaveTextContent("−12.0 dB");
+  });
+
+  it("dB readout: holds its value while paused offscreen and repaints at once on return", () => {
+    const setVisible = stubVisibility();
+    const source = createFrameEmitter<MeterFrame>();
+    render(<DbReadout source={source} />);
+    const readout = document.querySelector("[data-slot='db-readout']");
+    setVisible(true);
+    act(() => {
+      source.emit({ channels: [{ peakDb: -12 }] });
+    });
+    advance(300);
+    expect(readout).toHaveTextContent("−12.0 dB");
+
+    // Offscreen: no frames arrive, but that is a pause, not silence.
+    setVisible(false);
+    advance(2000);
+    expect(readout).toHaveTextContent("−12.0 dB");
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The first frame back paints straight away, not an interval later.
+    setVisible(true);
+    act(() => {
+      source.emit({ channels: [{ peakDb: -6 }] });
+    });
+    expect(readout).toHaveTextContent("−6.0 dB");
   });
 });

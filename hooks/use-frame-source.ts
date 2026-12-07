@@ -19,6 +19,11 @@ export interface UseFrameSourceOptions {
    * see every frame while offscreen, such as counting clips.
    */
   pauseWhenHidden?: boolean;
+  /**
+   * Called with true when the subscription starts and false when it pauses
+   * or ends, so a consumer can tell a quiet source from a paused one.
+   */
+  onActiveChange?: (active: boolean) => void;
 }
 
 /**
@@ -30,9 +35,17 @@ export interface UseFrameSourceOptions {
 export const useFrameSource = <T>(
   source: FrameSource<T> | null | undefined,
   onFrame: (frame: T) => void,
-  { enabled = true, target, pauseWhenHidden = true }: UseFrameSourceOptions = {}
+  {
+    enabled = true,
+    target,
+    pauseWhenHidden = true,
+    onActiveChange,
+  }: UseFrameSourceOptions = {}
 ): void => {
   const handleFrame = useEffectEvent(onFrame);
+  const handleActiveChange = useEffectEvent((active: boolean) => {
+    onActiveChange?.(active);
+  });
 
   useEffect(() => {
     if (!(source && enabled)) {
@@ -44,11 +57,15 @@ export const useFrameSource = <T>(
         unsubscribe = source.subscribe((frame) => {
           handleFrame(frame);
         });
+        handleActiveChange(true);
       }
     };
     const detach = () => {
-      unsubscribe?.();
-      unsubscribe = null;
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+        handleActiveChange(false);
+      }
     };
 
     const element = pauseWhenHidden ? target?.current : null;

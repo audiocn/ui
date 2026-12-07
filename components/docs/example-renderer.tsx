@@ -1,6 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { flushSync } from "react-dom";
 
 import { examples } from "@/components/docs/example-registry";
 import {
@@ -19,6 +27,36 @@ const INTENT_EVENTS = [
   "focusin",
   "keydown",
 ] as const;
+
+// Printing, or a browser without IntersectionObserver, mounts every preview:
+// a printout or PDF should show the demos, not empty boxes.
+let printing = false;
+const mountAllListeners = new Set<() => void>();
+const onBeforePrint = () => {
+  printing = true;
+  // Commit before the browser lays out the page for print.
+  flushSync(() => {
+    for (const listener of mountAllListeners) {
+      listener();
+    }
+  });
+};
+const subscribeMountAll = (listener: () => void) => {
+  mountAllListeners.add(listener);
+  if (mountAllListeners.size === 1) {
+    window.addEventListener("beforeprint", onBeforePrint);
+  }
+  return () => {
+    mountAllListeners.delete(listener);
+    if (mountAllListeners.size === 0) {
+      window.removeEventListener("beforeprint", onBeforePrint);
+    }
+  };
+};
+const readMountAll = () =>
+  printing || typeof IntersectionObserver === "undefined";
+// The server renders empty boxes; the browser decides after hydration.
+const readMountAllOnServer = () => false;
 
 const Example = ({ name }: { name: string }) => {
   const Component = examples[name];
@@ -47,11 +85,17 @@ export const ExampleRenderer = ({
   // The server sends an empty preview box; the example mounts in the browser
   // when the box nears the viewport, as the home page's showcase tiles do.
   const [near, setNear] = useState(false);
+  const mountAll = useSyncExternalStore(
+    subscribeMountAll,
+    readMountAll,
+    readMountAllOnServer
+  );
+  const mounted = near || mountAll;
   const audioGate = useMemo(() => createDemoAudioGate(), []);
 
   useEffect(() => {
     const element = ref.current;
-    if (!element) {
+    if (!element || typeof IntersectionObserver === "undefined") {
       return;
     }
     const observer = new IntersectionObserver(
@@ -99,11 +143,12 @@ export const ExampleRenderer = ({
         align === "end" && "items-end",
         className
       )}
+      aria-busy={!mounted}
       data-slot="component-preview"
       ref={ref}
     >
       <DemoAudioGateContext.Provider value={audioGate}>
-        {near ? (
+        {mounted ? (
           <Suspense fallback={null}>
             <Example name={name} />
           </Suspense>

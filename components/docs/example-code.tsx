@@ -1,9 +1,10 @@
 "use client";
 
 import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
-import { Fragment, use } from "react";
+import { Fragment, use, useEffect, useReducer } from "react";
 import type { CSSProperties } from "react";
 
+import { Button } from "@/components/ui/button";
 import type { ExampleCodeData } from "@/lib/docs/example-code";
 
 const requests = new Map<string, Promise<ExampleCodeData | null>>();
@@ -17,8 +18,8 @@ const fetchCode = async (name: string): Promise<ExampleCodeData | null> => {
   } catch {
     // Offline or blocked: the tab says so below.
   }
-  // Let the next open of the tab try again.
-  requests.delete(name);
+  // The failure stays cached so the suspended tab can read it and show the
+  // error. Forgetting it here would make that render fetch again, forever.
   return null;
 };
 
@@ -38,17 +39,52 @@ export const preloadExampleCode = (
   return request;
 };
 
+/** Forgets a failed load, so the next request fetches again. */
+const forgetFailure = (name: string) => {
+  requests.delete(name);
+};
+
+const CodeLoadError = ({
+  name,
+  onRetry,
+}: {
+  name: string;
+  onRetry: () => void;
+}) => {
+  // Opening the tab again retries: the tab unmounts this when it closes.
+  useEffect(
+    () => () => {
+      forgetFailure(name);
+    },
+    [name]
+  );
+  return (
+    <div className="text-muted-foreground flex items-center justify-between gap-3 rounded-xl border p-4 text-sm">
+      <p>The code could not load.</p>
+      <Button onClick={onRetry} size="sm" variant="outline">
+        Try again
+      </Button>
+    </div>
+  );
+};
+
 /**
  * The highlighted source of a docs example, the same markup the server's
- * code blocks render. Suspends until the code has loaded.
+ * code blocks render. Suspends until the code has loaded, and shows an error
+ * with a retry button if it could not.
  */
 export const ExampleCode = ({ name }: { name: string }) => {
+  const [, retry] = useReducer((attempt: number) => attempt + 1, 0);
   const data = use(preloadExampleCode(name));
   if (!data) {
     return (
-      <p className="text-muted-foreground rounded-xl border p-4 text-sm">
-        The code could not load. Open the tab again to retry.
-      </p>
+      <CodeLoadError
+        name={name}
+        onRetry={() => {
+          forgetFailure(name);
+          retry();
+        }}
+      />
     );
   }
   const lastLine = data.lines.length - 1;

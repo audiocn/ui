@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { mountPreviews } from "./previews";
+import { mountPreviews, PREVIEW } from "./previews";
 import { publicPages } from "./routes";
 import { mountShowcase } from "./showcase";
 
@@ -59,6 +59,8 @@ for (const viewport of VIEWPORTS) {
       test(`${url} fits the screen`, async ({ page }) => {
         await page.goto(url);
         await page.waitForLoadState("networkidle");
+        // Check every example as a reader would see it, audio and all.
+        await mountPreviews(page, { arm: true });
         const overflow = await page.evaluate(
           () =>
             document.documentElement.scrollWidth -
@@ -134,6 +136,11 @@ test.describe("on a phone", () => {
     await mountPreviews(page);
     const grid = page.locator('[data-slot="sound-pad-grid"]').first();
     await grid.scrollIntoViewIfNeeded();
+    // A tap readies the demo's sounds, which the grid needs to show its pads.
+    await page.locator(PREVIEW).filter({ has: grid }).tap();
+    await expect(grid.locator("[data-sound-pad]")).toHaveCount(8, {
+      timeout: 15_000,
+    });
     const result = await grid.evaluate((element) => {
       const pads = [
         ...element.querySelectorAll<HTMLElement>("[data-sound-pad]"),
@@ -158,15 +165,16 @@ test.describe("on a phone", () => {
           label.bottom > key.top
         );
       }).length;
-      return { columns, overlapping };
+      return { columns, overlapping, pads: pads.length };
     });
+    expect(result.pads).toBe(8);
     expect(result.columns).toBeLessThan(4);
     expect(result.overlapping).toBe(0);
   });
 
   test("soundboard pads keep their accent colours", async ({ page }) => {
     await page.goto("/docs/blocks/soundboard");
-    await page.locator('[data-slot="component-preview"]').first().hover();
+    await page.locator(PREVIEW).first().tap();
     const pad = page.locator("[data-sound-pad]").first();
     await expect(pad).toBeVisible({ timeout: 15_000 });
     const accent = await pad.evaluate((element) =>
@@ -193,6 +201,9 @@ test.describe("on a phone", () => {
   test("dB scale labels never overlap", async ({ page }) => {
     await page.goto("/docs/components/db-scale");
     await page.waitForLoadState("networkidle");
+    await mountPreviews(page);
+    const scales = await page.locator('[data-slot="db-scale"]').count();
+    expect(scales).toBeGreaterThan(0);
     const overlaps = await page.evaluate(() => {
       let count = 0;
       for (const scale of document.querySelectorAll<HTMLElement>(

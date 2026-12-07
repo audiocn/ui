@@ -58,6 +58,10 @@ export const useClipHold = ({
     if (Number.isFinite(holdMs)) {
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
+        // No reading has been above the threshold for the whole hold, so the
+        // next one is a new clip, even if readings paused in between (an
+        // indicator offscreen stops reporting).
+        aboveRef.current = false;
         update(false);
       }, holdMs);
     }
