@@ -38,7 +38,14 @@ export const GET = async (
   if (!EXAMPLE_NAME.test(name)) {
     return new Response("Not found", { status: 404 });
   }
-  const code = await readSource(`components/examples/${name}.tsx`);
+  let code: string;
+  try {
+    code = await readSource(`components/examples/${name}.tsx`);
+  } catch {
+    // Unknown example. Production builds 404 before this runs
+    // (`dynamicParams`); `next dev` reaches it.
+    return new Response("Not found", { status: 404 });
+  }
   const hast = await highlightHast(code, {
     defaultColor: false,
     lang: "tsx",

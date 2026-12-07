@@ -26,11 +26,17 @@ export interface UseFrameSourceOptions {
   onActiveChange?: (active: boolean) => void;
 }
 
+/** A source that remembers its last frame, like `createFrameEmitter`'s. */
+const latestOf = <T>(source: FrameSource<T>): T | undefined =>
+  "latest" in source ? (source as { latest?: T }).latest : undefined;
+
 /**
  * Subscribes `onFrame` to a frame source. The callback can change on every
  * render without resubscribing. With a `target`, the subscription follows that
- * element's visibility: it starts when the element comes into view and stops
- * when it leaves.
+ * element's visibility: it starts on mount, as if visible, stops when the
+ * element leaves the viewport and starts again when it returns. On return, a
+ * source that remembers its last frame hands it over at once, so a push
+ * source that went quiet while hidden doesn't leave a stale frame on screen.
  */
 export const useFrameSource = <T>(
   source: FrameSource<T> | null | undefined,
@@ -52,12 +58,18 @@ export const useFrameSource = <T>(
       return;
     }
     let unsubscribe: (() => void) | null = null;
+    let paused = false;
     const attach = () => {
       if (!unsubscribe) {
         unsubscribe = source.subscribe((frame) => {
           handleFrame(frame);
         });
         handleActiveChange(true);
+        const latest = paused ? latestOf(source) : undefined;
+        paused = false;
+        if (latest !== undefined) {
+          handleFrame(latest);
+        }
       }
     };
     const detach = () => {
@@ -68,16 +80,20 @@ export const useFrameSource = <T>(
       }
     };
 
+    // Start as if visible, like useVisibility: the first frames are not
+    // dropped, and an offscreen element detaches on the observer's first
+    // report, a frame later.
+    attach();
     const element = pauseWhenHidden ? target?.current : null;
     if (!element || typeof IntersectionObserver === "undefined") {
-      attach();
       return detach;
     }
     const observer = new IntersectionObserver((entries) => {
       if (entries.at(-1)?.isIntersecting) {
         attach();
-      } else {
+      } else if (unsubscribe) {
         detach();
+        paused = true;
       }
     });
     observer.observe(element);

@@ -61,6 +61,14 @@ describe("electric sparks", () => {
     expect(sparks.life[0]).toBe(0);
   });
 
+  it("age by real time when a capped step follows a long gap", () => {
+    const sparks = createElectricSparks(1);
+    emitSpark(sparks, { lifeMs: 300, vx: 10, vy: 0, x: 0, y: 0 });
+    // A painter that slept for 2 s steps at most 0.05 s of motion.
+    moveSparks(sparks, 0.05, 0, 2);
+    expect(sparks.life[0]).toBe(0);
+  });
+
   it("replace the oldest when the pool is full", () => {
     const sparks = createElectricSparks(2);
     for (const x of [1, 2, 3]) {

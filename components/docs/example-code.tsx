@@ -96,8 +96,16 @@ export const ExampleCode = ({ name }: { name: string }) => {
         {
           "--shiki-dark": data.pre.style.dark,
           "--shiki-dark-bg": data.pre.style["dark-bg"],
+          "--shiki-dark-font-style": data.pre.style["dark-font-style"],
+          "--shiki-dark-font-weight": data.pre.style["dark-font-weight"],
+          "--shiki-dark-text-decoration":
+            data.pre.style["dark-text-decoration"],
           "--shiki-light": data.pre.style.light,
           "--shiki-light-bg": data.pre.style["light-bg"],
+          "--shiki-light-font-style": data.pre.style["light-font-style"],
+          "--shiki-light-font-weight": data.pre.style["light-font-weight"],
+          "--shiki-light-text-decoration":
+            data.pre.style["light-text-decoration"],
         } as CSSProperties
       }
       tabIndex={0}
@@ -118,9 +126,17 @@ export const ExampleCode = ({ name }: { name: string }) => {
                         "--shiki-dark": data.styles[style]?.dark,
                         "--shiki-dark-font-style":
                           data.styles[style]?.["dark-font-style"],
+                        "--shiki-dark-font-weight":
+                          data.styles[style]?.["dark-font-weight"],
+                        "--shiki-dark-text-decoration":
+                          data.styles[style]?.["dark-text-decoration"],
                         "--shiki-light": data.styles[style]?.light,
                         "--shiki-light-font-style":
                           data.styles[style]?.["light-font-style"],
+                        "--shiki-light-font-weight":
+                          data.styles[style]?.["light-font-weight"],
+                        "--shiki-light-text-decoration":
+                          data.styles[style]?.["light-text-decoration"],
                       } as CSSProperties
                     }
                   >

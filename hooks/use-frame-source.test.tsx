@@ -57,7 +57,7 @@ describe("useFrameSource with a target", () => {
     vi.unstubAllGlobals();
   });
 
-  it("subscribes only while the target is on screen", () => {
+  it("subscribes while the target is on screen, from mount", () => {
     const setVisible = stubVisibility();
     const { emitter, live, source } = countingSource<number>();
     const seen: number[] = [];
@@ -65,14 +65,15 @@ describe("useFrameSource with a target", () => {
     renderHook(() =>
       useFrameSource(source, (frame) => seen.push(frame), { target })
     );
-    // Nothing until the observer reports the element in view.
-    expect(live()).toBe(0);
-
-    setVisible(true);
+    // Starts as if visible, so frames before the observer's first report
+    // still arrive.
     expect(live()).toBe(1);
     act(() => {
       emitter.emit(1);
     });
+
+    setVisible(true);
+    expect(live()).toBe(1);
 
     setVisible(false);
     expect(live()).toBe(0);
@@ -85,6 +86,33 @@ describe("useFrameSource with a target", () => {
       emitter.emit(3);
     });
     expect(seen).toEqual([1, 3]);
+  });
+
+  it("an element that starts offscreen detaches on the first report", () => {
+    const setVisible = stubVisibility();
+    const { live, source } = countingSource<number>();
+    renderHook(() => useFrameSource(source, vi.fn(), { target: element() }));
+    setVisible(false);
+    expect(live()).toBe(0);
+  });
+
+  it("hands over a remembered frame missed while hidden", () => {
+    const setVisible = stubVisibility();
+    const emitter = createFrameEmitter<number>();
+    const seen: number[] = [];
+    renderHook(() =>
+      useFrameSource(emitter, (frame) => seen.push(frame), {
+        target: element(),
+      })
+    );
+    setVisible(false);
+    act(() => {
+      emitter.emit(7);
+    });
+    expect(seen).toEqual([]);
+
+    setVisible(true);
+    expect(seen).toEqual([7]);
   });
 
   it("keeps the subscription offscreen with pauseWhenHidden false", () => {

@@ -601,7 +601,14 @@ export const LevelMeterScale = ({
   );
 };
 
-export type LevelMeterValueProps = Omit<DbReadoutProps, "source" | "value">;
+/**
+ * DbReadout's props, except the data and `pauseWhenHidden`: the meter feeds
+ * the readout and decides when it pauses, through its own `pauseWhenHidden`.
+ */
+export type LevelMeterValueProps = Omit<
+  DbReadoutProps,
+  "pauseWhenHidden" | "source" | "value"
+>;
 
 export const LevelMeterValue = (props: LevelMeterValueProps) => {
   const { declared, frames, minDb } = useLevelMeter("LevelMeterValue");
@@ -623,7 +630,14 @@ export const LevelMeterValue = (props: LevelMeterValueProps) => {
   );
 };
 
-export type LevelMeterClipProps = Omit<ClipIndicatorProps, "source">;
+/**
+ * ClipIndicator's props, except the data and `pauseWhenHidden`: to keep
+ * counting clips offscreen, set `pauseWhenHidden={false}` on the meter.
+ */
+export type LevelMeterClipProps = Omit<
+  ClipIndicatorProps,
+  "pauseWhenHidden" | "source"
+>;
 
 export const LevelMeterClip = (props: LevelMeterClipProps) => {
   const { frames } = useLevelMeter("LevelMeterClip");

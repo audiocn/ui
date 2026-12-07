@@ -301,11 +301,13 @@ describe("settled painters request no frames", () => {
     expect(readout).toHaveTextContent("−12.0 dB");
     expect(vi.getTimerCount()).toBe(0);
 
-    // The first frame back paints straight away, not an interval later.
-    setVisible(true);
+    // A level pushed while hidden shows the moment the readout returns, not
+    // an interval later.
     act(() => {
       source.emit({ channels: [{ peakDb: -6 }] });
     });
+    expect(readout).toHaveTextContent("−12.0 dB");
+    setVisible(true);
     expect(readout).toHaveTextContent("−6.0 dB");
   });
 });

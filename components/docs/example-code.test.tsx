@@ -86,4 +86,31 @@ describe("ExampleCode", () => {
     expect(await screen.findByText("const answer = 42;")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("passes every Shiki style variable through to its token", async () => {
+    const bold: ExampleCodeData = {
+      ...code,
+      styles: [
+        {
+          dark: "#fff",
+          "dark-font-weight": "bold",
+          "dark-text-decoration": "underline",
+          light: "#000",
+          "light-font-style": "italic",
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", () => Promise.resolve(Response.json(bold)));
+    await renderCode("styled-token");
+    const token = await screen.findByText("const answer = 42;");
+    expect(token.style.getPropertyValue("--shiki-dark-font-weight")).toBe(
+      "bold"
+    );
+    expect(token.style.getPropertyValue("--shiki-dark-text-decoration")).toBe(
+      "underline"
+    );
+    expect(token.style.getPropertyValue("--shiki-light-font-style")).toBe(
+      "italic"
+    );
+  });
 });

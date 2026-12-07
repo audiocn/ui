@@ -115,7 +115,13 @@ A meter with a `source` stops reading it while it is scrolled out of view or hid
 
 ```tsx
 <LevelMeter pauseWhenHidden={false} source={analyser.meter}>
-  <LevelMeterChannels />
+  <LevelMeterChannels>
+    <LevelMeterChannel>
+      <LevelMeterTrack>
+        <LevelMeterBar />
+      </LevelMeterTrack>
+    </LevelMeterChannel>
+  </LevelMeterChannels>
   <LevelMeterClip showCount />
 </LevelMeter>
 ```
@@ -227,4 +233,4 @@ A meter with a `source` stops reading it while it is scrolled out of view or hid
 
 ### LevelMeterScale, LevelMeterValue, LevelMeterClip
 
-These wrap [`DbScale`](/docs/components/db-scale), [`DbReadout`](/docs/components/db-readout) and [`ClipIndicator`](/docs/components/clip-indicator), and take their props. The range, orientation and data come from the meter.
+These wrap [`DbScale`](/docs/components/db-scale), [`DbReadout`](/docs/components/db-readout) and [`ClipIndicator`](/docs/components/clip-indicator), and take their props. The range, orientation and data come from the meter, and so does pausing offscreen: set `pauseWhenHidden` on the `LevelMeter`, not on these parts.
