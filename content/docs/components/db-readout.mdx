@@ -63,5 +63,11 @@ The readout sets `data-zone` and `data-silent`, so it can change color with plai
     ["floorDb", "number", "-60", 'At or below this, show "−∞".'],
     ["zones", "MeterZone[]", "DEFAULT_ZONES", "Zones used for data-zone."],
     ["format", "(db: number) => string", null, "Replaces all formatting."],
+    [
+      "pauseWhenHidden",
+      "boolean",
+      "true",
+      "Stop reading the source while the readout is offscreen.",
+    ],
   ]}
 />

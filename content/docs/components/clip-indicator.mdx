@@ -31,6 +31,14 @@ Set `holdMs` to `Infinity` to keep the light on until someone resets it. Use `ac
 
 <ComponentPreview name="clip-indicator-latching" />
 
+### Offscreen
+
+With a `source`, the indicator stops reading it while it is out of view, so it misses clips there. Pass `pauseWhenHidden={false}` to keep detecting and counting them.
+
+```tsx
+<ClipIndicator pauseWhenHidden={false} showCount source={analyser.meter} />
+```
+
 ### Controlled
 
 Pass `clipping` when another part of your app decides whether the signal clipped.
@@ -85,5 +93,11 @@ Children replace the default dot, so the light can be a word, an icon or anythin
       "{ report(db), reset() }.",
     ],
     ["render", "ReactElement | function", "<button>", "Replace the element."],
+    [
+      "pauseWhenHidden",
+      "boolean",
+      "true",
+      "Stop reading the source while the light is offscreen. Set it to false to keep detecting and counting clips out of view.",
+    ],
   ]}
 />

@@ -13,7 +13,7 @@ import { useFrameSource } from "@/hooks/use-frame-source";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useVisibility } from "@/hooks/use-visibility";
 import { clamp } from "@/lib/audio/decibels";
-import { subscribeFrame } from "@/lib/audio/frame-loop";
+import { createFrameTask } from "@/lib/audio/frame-loop";
 import type { FrameSource, VisualFrame } from "@/lib/audio/types";
 import { WAVE_LINE_MAX_POINTS, createWaveLine } from "@/lib/audio/wave-line";
 import type { WaveLineMode } from "@/lib/audio/wave-line";
@@ -36,6 +36,10 @@ import type {
   ElectricSparks,
 } from "@/lib/electric";
 import { cn } from "@/lib/utils";
+
+const noop = () => {
+  // Nothing to wake yet.
+};
 
 const DEFAULT_INTENSITY = 0.6;
 const DEFAULT_LINE_WIDTH = 3;
@@ -122,6 +126,11 @@ export interface ElectricWaveformProps extends ComponentProps<"div"> {
   lineWidth?: number;
   /** Fade the left and right ends. Default true. */
   fadeEdges?: boolean;
+  /**
+   * Stop reading `source` while the waveform is offscreen, so its analysis
+   * stops too. Default true.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<ElectricWaveformActions>;
 }
 
@@ -576,13 +585,20 @@ export const ElectricWaveform = ({
   lineWidth = DEFAULT_LINE_WIDTH,
   fadeEdges = true,
   actionsRef,
+  pauseWhenHidden = true,
   className,
   ref,
   ...props
 }: ElectricWaveformProps) => {
   const reducedMotion = useReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const visibleRef = useVisibility(rootRef);
+  // Wakes the paint loop when the element comes back into view.
+  const wakeRef = useRef<() => void>(noop);
+  const visibleRef = useVisibility(rootRef, (visible) => {
+    if (visible) {
+      wakeRef.current();
+    }
+  });
   const glowRef = useRef<HTMLCanvasElement | null>(null);
   const mainRef = useRef<HTMLCanvasElement | null>(null);
   const frameRef = useRef<VisualFrame | null>(null);
@@ -591,7 +607,7 @@ export const ElectricWaveform = ({
     frameRef.current = frame;
   }, []);
 
-  useFrameSource(source, paint);
+  useFrameSource(source, paint, { pauseWhenHidden, target: rootRef });
 
   useImperativeHandle(
     actionsRef,
@@ -689,9 +705,19 @@ export const ElectricWaveform = ({
       }
     };
 
-    const unsubscribe = subscribeFrame(tick);
+    // Sleeps while the element is out of view, so a hidden painter requests
+    // no frames at all; the visibility callback wakes it.
+    const task = createFrameTask((nowMs) => {
+      if (!visibleRef.current) {
+        return false;
+      }
+      tick(nowMs);
+      return true;
+    });
+    wakeRef.current = task.wake;
     return () => {
-      unsubscribe();
+      wakeRef.current = noop;
+      task.stop();
       observer.disconnect();
       delete root.dataset.active;
     };

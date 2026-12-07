@@ -5,6 +5,8 @@ import { BarVisualizer } from "@/components/ui/bar-visualizer";
 import { DbReadout } from "@/components/ui/db-readout";
 import { LevelMeter } from "@/components/ui/level-meter";
 import { LiveWaveform } from "@/components/ui/live-waveform";
+import { SmoothWaveform } from "@/components/ui/smooth-waveform";
+import { Spectrum } from "@/components/ui/spectrum";
 import { createFrameEmitter } from "@/lib/audio/frame-source";
 import type { MeterFrame, VisualFrame } from "@/lib/audio/types";
 import { advance, useFakeFrames } from "@/test/fake-frames";
@@ -242,5 +244,26 @@ describe("settled painters request no frames", () => {
     });
     advance(300);
     expect(readout).toHaveTextContent("−6.0 dB");
+  });
+
+  it("spectrum and smooth waveform: request no frames while off screen", () => {
+    const setVisible = stubVisibility();
+    stubCanvas();
+    const source = createFrameEmitter<VisualFrame>();
+    render(
+      <>
+        <Spectrum source={source} />
+        <SmoothWaveform source={source} />
+      </>
+    );
+    advance(100);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    setVisible(false);
+    advance(100);
+    expect(vi.getTimerCount()).toBe(0);
+
+    setVisible(true);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
   });
 });

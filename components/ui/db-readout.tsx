@@ -68,6 +68,8 @@ export interface DbReadoutProps extends Omit<
   zones?: MeterZone[];
   /** Replaces all formatting. */
   format?: (db: number) => string;
+  /** Stop reading `source` while the readout is offscreen. Default true. */
+  pauseWhenHidden?: boolean;
 }
 
 /** The level a readout shows from one frame. */
@@ -105,6 +107,7 @@ export const DbReadout = ({
   floorDb = DEFAULT_FLOOR_DB,
   zones = DEFAULT_ZONES,
   format,
+  pauseWhenHidden = true,
   className,
   style,
   ...props
@@ -136,16 +139,20 @@ export const DbReadout = ({
   const freshRef = useRef(false);
   const wakeRef = useRef<() => void>(noop);
 
-  useFrameSource(source, (frame) => {
-    const db = readChannel(frame, measure, channel);
-    const now = performance.now();
-    if (db >= peakRef.current || now - peakAtRef.current > holdMs) {
-      peakRef.current = db;
-      peakAtRef.current = now;
-    }
-    freshRef.current = true;
-    wakeRef.current();
-  });
+  useFrameSource(
+    source,
+    (frame) => {
+      const db = readChannel(frame, measure, channel);
+      const now = performance.now();
+      if (db >= peakRef.current || now - peakAtRef.current > holdMs) {
+        peakRef.current = db;
+        peakAtRef.current = now;
+      }
+      freshRef.current = true;
+      wakeRef.current();
+    },
+    { pauseWhenHidden, target: elementRef }
+  );
 
   // Reads the latest props on each tick, so an inline format or zones array
   // doesn't restart the timer (and freeze the readout) on every render.

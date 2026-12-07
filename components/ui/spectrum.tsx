@@ -1,16 +1,27 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import type { ComponentProps, CSSProperties, RefObject } from "react";
 
 import { useFrameSource } from "@/hooks/use-frame-source";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useVisibility } from "@/hooks/use-visibility";
 import { clamp } from "@/lib/audio/decibels";
-import { subscribeFrame } from "@/lib/audio/frame-loop";
+import { createFrameTask } from "@/lib/audio/frame-loop";
 import { linearTaper, logTaper } from "@/lib/audio/taper";
 import type { FrameSource, Taper, VisualFrame } from "@/lib/audio/types";
 import { cn } from "@/lib/utils";
+
+const noop = () => {
+  // Nothing to wake yet.
+};
 
 const COLOR_REFRESH_FRAMES = 30;
 const PEAK_RELEASE_PER_FRAME = 0.985;
@@ -177,7 +188,13 @@ export const SpectrumCanvas = ({
   const settings = useSpectrum("SpectrumCanvas");
   const reducedMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const visibleRef = useVisibility(canvasRef);
+  // Wakes the paint loop when the element comes back into view.
+  const wakeRef = useRef<() => void>(noop);
+  const visibleRef = useVisibility(canvasRef, (visible) => {
+    if (visible) {
+      wakeRef.current();
+    }
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -272,9 +289,19 @@ export const SpectrumCanvas = ({
       }
     };
 
-    const unsubscribe = subscribeFrame(draw);
+    // Sleeps while the element is out of view, so a hidden painter requests
+    // no frames at all; the visibility callback wakes it.
+    const task = createFrameTask((nowMs) => {
+      if (!visibleRef.current) {
+        return false;
+      }
+      draw(nowMs);
+      return true;
+    });
+    wakeRef.current = task.wake;
     return () => {
-      unsubscribe();
+      wakeRef.current = noop;
+      task.stop();
       observer.disconnect();
     };
   }, [reducedMotion, settings, visibleRef]);
@@ -398,6 +425,11 @@ export interface SpectrumProps extends ComponentProps<"div"> {
   peakHold?: boolean;
   /** Draw grid lines. Default true. */
   grid?: boolean;
+  /**
+   * Stop reading `source` while the spectrum is offscreen, so its analysis
+   * stops too. Default true.
+   */
+  pauseWhenHidden?: boolean;
 }
 
 export const Spectrum = ({
@@ -410,17 +442,35 @@ export const Spectrum = ({
   scale = "log",
   peakHold = false,
   grid = true,
+  pauseWhenHidden = true,
   className,
   children,
+  ref,
   ...props
 }: SpectrumProps) => {
   const frameRef = useRef<VisualFrame | null>(null);
   const versionRef = useRef(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const setRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref]
+  );
 
-  useFrameSource(source, (frame) => {
-    frameRef.current = frame;
-    versionRef.current += 1;
-  });
+  useFrameSource(
+    source,
+    (frame) => {
+      frameRef.current = frame;
+      versionRef.current += 1;
+    },
+    { pauseWhenHidden, target: rootRef }
+  );
 
   const frequencyTaper = useMemo(
     () =>
@@ -454,6 +504,7 @@ export const Spectrum = ({
         )}
         data-slot="spectrum"
         data-variant={variant}
+        ref={setRootRef}
         role="img"
         {...props}
       >

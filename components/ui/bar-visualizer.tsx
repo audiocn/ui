@@ -40,6 +40,11 @@ export interface BarVisualizerProps extends ComponentProps<"div"> {
   /** Runs a sweep animation, for connecting or thinking states. Default false. */
   loading?: boolean;
   orientation?: Orientation;
+  /**
+   * Stop reading `source` while the visualizer is offscreen, so its analysis
+   * stops too. Default true.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<BarVisualizerActions>;
 }
 
@@ -110,6 +115,7 @@ export const BarVisualizer = ({
   loading = false,
   orientation: orientationProp,
   actionsRef,
+  pauseWhenHidden = true,
   className,
   ref,
   ...props
@@ -133,10 +139,14 @@ export const BarVisualizer = ({
     wakeRef.current();
   }, []);
 
-  useFrameSource(source, (frame) => {
-    inputRef.current = frame.bands;
-    wakeRef.current();
-  });
+  useFrameSource(
+    source,
+    (frame) => {
+      inputRef.current = frame.bands;
+      wakeRef.current();
+    },
+    { pauseWhenHidden, target: rootRef }
+  );
 
   // Clear only when levels go from set to unset, so the bars fall instead of
   // freezing, without wiping levels painted through the handle on re-runs.

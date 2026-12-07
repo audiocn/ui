@@ -2,7 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { useImperativeHandle } from "react";
+import { useImperativeHandle, useRef } from "react";
 import type { Ref } from "react";
 
 import { useClipHold } from "@/hooks/use-clip-hold";
@@ -31,6 +31,11 @@ export interface ClipIndicatorProps extends useRender.ComponentProps<"button"> {
   onClippingChange?: (clipping: boolean) => void;
   /** Show the number of clips next to the light. Default false. */
   showCount?: boolean;
+  /**
+   * Stop reading `source` while the indicator is offscreen. Default true. Set
+   * false to keep detecting and counting clips while it is out of view.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<ClipIndicatorActions>;
 }
 
@@ -49,6 +54,7 @@ export const ClipIndicator = ({
   holdMs = CLIP_HOLD_MS,
   onClippingChange,
   showCount = false,
+  pauseWhenHidden = true,
   actionsRef,
   render,
   className,
@@ -58,9 +64,15 @@ export const ClipIndicator = ({
   const hold = useClipHold({ holdMs, onClippingChange, thresholdDb });
   const clipping = clippingProp ?? hold.clipping;
 
-  useFrameSource(source, (frame) => {
-    hold.report(loudestPeak(frame));
-  });
+  const elementRef = useRef<HTMLElement | null>(null);
+
+  useFrameSource(
+    source,
+    (frame) => {
+      hold.report(loudestPeak(frame));
+    },
+    { pauseWhenHidden, target: elementRef }
+  );
 
   useImperativeHandle(
     actionsRef,
@@ -106,6 +118,7 @@ export const ClipIndicator = ({
       },
       props
     ),
+    ref: elementRef,
     render,
     state: {
       clipping,
