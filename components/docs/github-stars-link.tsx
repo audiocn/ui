@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { GitHubStars } from "@/components/docs/github-stars";
 import { siteConfig } from "@/lib/site";
 
-let cachedCount = 0;
+let cachedCount: number | null = null;
 let fetchStarted = false;
 const listeners = new Set<() => void>();
 
@@ -26,7 +26,7 @@ const loadStars = async () => {
       }
     }
   } catch {
-    // Keep fallback count when offline or aborted.
+    // Keep empty count when offline or aborted.
   }
 };
 
@@ -42,7 +42,7 @@ const subscribe = (listener: () => void) => {
 };
 
 const getSnapshot = () => cachedCount;
-const getServerSnapshot = () => 0;
+const getServerSnapshot = (): number | null => null;
 
 /**
  * Navbar/sidebar link to the repo with a client-fetched star count from the

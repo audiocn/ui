@@ -16,7 +16,7 @@ const run = async (command, args) => {
 
 const [lintCode, fmtCode] = await Promise.all([
   run("oxlint", targets),
-  run("oxfmt", ["--check", ...targets]),
+  run("oxfmt", ["--check", "--no-error-on-unmatched-pattern", ...targets]),
 ]);
 
 if (lintCode !== 0 || fmtCode !== 0) {

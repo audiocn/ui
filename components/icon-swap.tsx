@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { useCallback, useEffect, useRef } from "react";
 
 import { cn } from "@/lib/utils";
@@ -25,15 +25,25 @@ export function IconSwap({ children }: { children?: ReactNode }) {
 export function IconSwapItem({
   as: Component = "div",
   className,
+  ref: callerRef,
   ...props
 }: ComponentProps<"div"> & {
   as?: "div" | "span";
+  ref?: Ref<HTMLDivElement>;
 }) {
-  const animateOnSwap = useCallback((node: HTMLElement | null) => {
-    if (node?.closest("[data-icon-swap-ready]")) {
-      node.dataset.iconSwapAnimate = "";
-    }
-  }, []);
+  const animateOnSwap = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node?.closest("[data-icon-swap-ready]")) {
+        node.dataset.iconSwapAnimate = "";
+      }
+      if (typeof callerRef === "function") {
+        callerRef(node);
+      } else if (callerRef) {
+        callerRef.current = node;
+      }
+    },
+    [callerRef]
+  );
 
   return (
     <Component
@@ -41,8 +51,8 @@ export function IconSwapItem({
         "data-icon-swap-animate:motion-safe:animate-icon-swap-in",
         className
       )}
-      ref={animateOnSwap}
       {...props}
+      ref={animateOnSwap}
     />
   );
 }

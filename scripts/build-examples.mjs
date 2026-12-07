@@ -5,15 +5,28 @@ import path from "node:path";
 
 const force = process.argv.includes("--force");
 const root = process.cwd();
+const oxfmtPkgPath = path.join(root, "node_modules/oxfmt/package.json");
 const examplesDir = path.join(root, "components/examples");
 const outFile = path.join(root, "components/docs/example-registry.tsx");
+const oxfmtConfigFile = path.join(root, "oxfmt.config.ts");
 const cacheFile = path.join(root, ".cache/examples-build.sha256");
 
-const names = await readdir(examplesDir);
+const [names, scriptBytes, oxfmtConfigBytes, oxfmtPkgRaw] = await Promise.all([
+  readdir(examplesDir),
+  readFile(new URL(import.meta.url)),
+  readFile(oxfmtConfigFile),
+  readFile(oxfmtPkgPath, "utf-8"),
+]);
 const files = names.filter((file) => file.endsWith(".tsx")).toSorted();
+const { version: oxfmtVersion = "" } = JSON.parse(oxfmtPkgRaw);
 
 const hashInputs = (outputBytes) =>
   createHash("sha256")
+    .update(`oxfmt:${String(oxfmtVersion)}\0`)
+    .update(scriptBytes)
+    .update("\0")
+    .update(oxfmtConfigBytes)
+    .update("\0")
     .update(files.join("\n"))
     .update("\0")
     .update(outputBytes)

@@ -23,7 +23,7 @@ import type {
 export type AnalyserInput = MediaStream | HTMLMediaElement | AudioNode | null;
 
 export interface AnalyserTapOptions {
-  /** Analyser FFT size. Default 1024. */
+  /** Analyser FFT size. Default 2048. */
   fftSize?: number;
   /** Analyser smoothing constant, 0..1. Default 0.3. */
   smoothing?: number;
@@ -123,7 +123,7 @@ export const createAnalyserTap = (
   context: BaseAudioContext,
   node: AudioNode,
   {
-    fftSize = 1024,
+    fftSize = 2048,
     smoothing = 0.3,
     bands = 32,
     minHz = 40,
@@ -248,8 +248,10 @@ export const createAnalyserTap = (
   };
 
   const updateLoop = () => {
-    if (channels === "stereo") {
-      setMixConnected(!disposed && visualSubscribers.size > 0);
+    // Once a stereo tap's mix analyser is created, keep it connected until
+    // dispose so its ring buffer stays warm across visual resubscribes.
+    if (channels === "stereo" && !disposed && visualSubscribers.size > 0) {
+      setMixConnected(true);
     }
     const active =
       !disposed && meterSubscribers.size + visualSubscribers.size > 0;

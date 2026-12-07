@@ -1,11 +1,19 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import path from "node:path";
 
 import { createBrandArchive } from "./create-brand-archive.mjs";
 
 const force = process.argv.includes("--force");
 const cacheFile = new URL("../.cache/brand-build.sha256", import.meta.url);
+const require = createRequire(import.meta.url);
+const nextPkgPath = require.resolve("next/package.json");
+const nextRequire = createRequire(nextPkgPath);
+const sharpPkgPath = path.resolve(
+  path.dirname(nextRequire.resolve("sharp")),
+  "../package.json"
+);
 
 const inputUrls = [
   new URL("../public/brand/logo.svg", import.meta.url),
@@ -30,36 +38,46 @@ const outputUrls = [
   new URL("../lib/brand-assets.json", import.meta.url),
 ];
 
-const inputBytes = await Promise.all(inputUrls.map((url) => readFile(url)));
-const hash = createHash("sha256");
-for (const bytes of inputBytes) {
-  hash.update(bytes);
-  hash.update("\0");
-}
-const digest = hash.digest("hex");
+const readPackageVersion = async (pkgPath) => {
+  const raw = await readFile(pkgPath, "utf-8");
+  const { version } = JSON.parse(raw);
+  return String(version ?? "");
+};
 
-const outputsExist = async () => {
-  try {
-    await Promise.all(outputUrls.map((url) => access(url)));
-    return true;
-  } catch {
-    return false;
+const [inputBytes, nextVersion, sharpVersion] = await Promise.all([
+  Promise.all(inputUrls.map((url) => readFile(url))),
+  readPackageVersion(nextPkgPath),
+  readPackageVersion(sharpPkgPath),
+]);
+
+const computeDigest = (outputBytesList) => {
+  const hash = createHash("sha256");
+  hash.update(`next:${nextVersion}\0sharp:${sharpVersion}\0`);
+  for (const bytes of inputBytes) {
+    hash.update(bytes);
+    hash.update("\0");
   }
+  for (const bytes of outputBytesList) {
+    hash.update(bytes);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 };
 
 if (!force) {
   try {
-    const rawCached = await readFile(cacheFile, "utf-8");
-    if (rawCached.trim() === digest && (await outputsExist())) {
+    const [rawCached, existingOutputs] = await Promise.all([
+      readFile(cacheFile, "utf-8"),
+      Promise.all(outputUrls.map((url) => readFile(url))),
+    ]);
+    if (rawCached.trim() === computeDigest(existingOutputs)) {
       process.exit(0);
     }
   } catch {
-    // No valid cache yet; rebuild below.
+    // Missing cache or output file; rebuild below.
   }
 }
 
-const require = createRequire(import.meta.url);
-const nextRequire = createRequire(require.resolve("next/package.json"));
 const sharp = nextRequire("sharp");
 const svgDensity = 144;
 const [logo, iconBytes, wordmarkBytes] = inputBytes;
@@ -149,5 +167,8 @@ await writeFile(
   `${JSON.stringify({ logomarkSVG: logo.toString(), logotypeSVG: wordmark }, null, 2)}\n`
 );
 
+const writtenOutputs = await Promise.all(
+  outputUrls.map((url) => readFile(url))
+);
 await mkdir(new URL("../.cache", import.meta.url), { recursive: true });
-await writeFile(cacheFile, `${digest}\n`);
+await writeFile(cacheFile, `${computeDigest(writtenOutputs)}\n`);

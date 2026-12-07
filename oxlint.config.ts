@@ -55,9 +55,14 @@ export default defineConfig({
   ],
   overrides: [
     {
-      // Scope the @shadcn/lint JS plugin to app and component files so non-UI
-      // code (lib, hooks, scripts, tests, e2e) stays on pure-Rust rules.
-      files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+      // Scope the @shadcn/lint JS plugin to app, component, and hook files
+      // (including registry hooks under hooks/) so pure utility/test/script
+      // code stays on pure-Rust rules.
+      files: [
+        "app/**/*.{ts,tsx}",
+        "components/**/*.{ts,tsx}",
+        "hooks/**/*.{ts,tsx}",
+      ],
       jsPlugins: shadcn.jsPlugins,
       rules: shadcn.rules,
     },

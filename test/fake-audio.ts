@@ -40,7 +40,9 @@ export const createFakeAudioContext = () => {
     createAnalyser: () => ({
       ...fakeNode(),
       fftSize: 2048,
-      frequencyBinCount: 1024,
+      get frequencyBinCount(): number {
+        return this.fftSize / 2;
+      },
       getFloatFrequencyData: vi.fn(),
       getFloatTimeDomainData: vi.fn(),
       smoothingTimeConstant: 0,

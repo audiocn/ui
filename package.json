@@ -13,7 +13,7 @@
     "postinstall": "fumadocs-mdx",
     "react-doctor": "react-doctor --verbose -y --no-score",
     "registry:build": "shadcn build",
-    "typecheck": "node scripts/typecheck.mjs",
+    "typecheck": "fumadocs-mdx && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "node scripts/check.mjs",
