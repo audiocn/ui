@@ -27,7 +27,6 @@ export default defineConfig({
         rules: [
           "react-doctor/no-array-index-as-key",
           "react-doctor/only-export-components",
-          "react-doctor/use-lazy-motion",
         ],
       },
       {

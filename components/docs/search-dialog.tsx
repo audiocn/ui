@@ -32,9 +32,9 @@ import { useTheme } from "next-themes";
 import { createContext, useContext, useMemo } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
-import { useSiteTheme } from "@/components/docs/theme-picker";
+import { SearchGroupsContext } from "@/components/docs/search-groups-context";
+import { useSiteTheme } from "@/hooks/use-site-theme";
 import { THEMES } from "@/lib/docs/site-themes";
-import type { SearchGroup } from "@/lib/search-groups";
 import { siteConfig } from "@/lib/site";
 
 const client = fetchClient();
@@ -47,21 +47,6 @@ const DOCS_GROUPS: { label: string; icon: Icon }[] = [
   { icon: FunctionIcon, label: "Hooks" },
   { icon: LightbulbIcon, label: "Concepts" },
 ];
-
-const SearchGroupsContext = createContext<SearchGroup[]>([]);
-
-/** Hands the docs pages, read on the server, to the search dialog. */
-export const SearchGroupsProvider = ({
-  groups,
-  children,
-}: {
-  groups: SearchGroup[];
-  children: ReactNode;
-}) => (
-  <SearchGroupsContext.Provider value={groups}>
-    {children}
-  </SearchGroupsContext.Provider>
-);
 
 interface MenuItem {
   item: SearchItemType;

@@ -4,10 +4,8 @@ import type { Metadata } from "next";
 import { DM_Sans, Doto, Geist_Mono, Outfit } from "next/font/google";
 
 import "./globals.css";
-import {
-  DocsSearchDialog,
-  SearchGroupsProvider,
-} from "@/components/docs/search-dialog";
+import { LazyDocsSearchDialog } from "@/components/docs/lazy-search-dialog";
+import { SearchGroupsProvider } from "@/components/docs/search-groups-provider";
 import { SiteFooter } from "@/components/docs/site-footer";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -80,8 +78,9 @@ const RootLayout = ({
         <SearchGroupsProvider groups={searchGroups(source.getPageTree())}>
           <RootProvider
             search={{
-              SearchDialog: DocsSearchDialog,
+              SearchDialog: LazyDocsSearchDialog,
               enabled: !isSocialCapture,
+              preload: false,
             }}
             theme={{ enabled: false }}
           >

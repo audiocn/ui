@@ -1,7 +1,6 @@
 "use client";
 
 import { CheckIcon, CopyIcon, XCircleIcon } from "@phosphor-icons/react";
-import { motion } from "motion/react";
 import type { ComponentProps } from "react";
 
 import { IconSwap, IconSwapItem } from "@/components/icon-swap";
@@ -28,7 +27,7 @@ export function CopyStateIcon({
 }: CopyStateIconProps) {
   return (
     <IconSwap>
-      <IconSwapItem key={state} as={motion.span}>
+      <IconSwapItem key={state} as="span">
         {state === "idle" && (idleIcon ?? <CopyIcon data-slot="idle-icon" />)}
 
         {state === "done" && (doneIcon ?? <CheckIcon data-slot="done-icon" />)}

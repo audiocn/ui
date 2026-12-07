@@ -5,6 +5,9 @@ const withMDX = createMDX();
 
 const nextConfig: NextConfig = {
   devIndicators: process.env.AUDIOCN_SOCIAL_CAPTURE === "1" ? false : undefined,
+  experimental: {
+    optimizePackageImports: ["@phosphor-icons/react", "@base-ui/react"],
+  },
   outputFileTracingIncludes: {
     "/docs/**/*": [
       "./content/docs/**/*",

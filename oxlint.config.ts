@@ -45,7 +45,7 @@ const NCDAI_FILES = [
 ];
 
 export default defineConfig({
-  extends: [core, react, next, shadcn],
+  extends: [core, react, next],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     ".agents/**",
@@ -53,8 +53,26 @@ export default defineConfig({
     ".source/**",
     "public/r/**",
   ],
-  jsPlugins: shadcn.jsPlugins,
   overrides: [
+    {
+      // Scope the @shadcn/lint JS plugin to app and component files so non-UI
+      // code (lib, hooks, scripts, tests, e2e) stays on pure-Rust rules.
+      files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+      jsPlugins: shadcn.jsPlugins,
+      rules: shadcn.rules,
+    },
+    ...(shadcn.overrides ?? []),
+    {
+      files: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-inline-styles": "off",
+        "shadcn/no-raw-colors": "off",
+        "shadcn/no-restyle": "off",
+        "shadcn/no-unknown-classes": "off",
+        "shadcn/require-static-classes": "off",
+      },
+    },
     {
       files: SHADCN_FILES,
       rules: {
