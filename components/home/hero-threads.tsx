@@ -1,7 +1,19 @@
 "use client";
 
-import { WebThreads } from "@/components/home/web-threads";
+import dynamic from "next/dynamic";
+
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { useIdle } from "@/lib/idle";
+
+// WebGL setup and the ogl bundle wait until the page is idle, so the hero
+// text paints and the page hydrates without competing with them.
+const WebThreads = dynamic(
+  async () => {
+    const threads = await import("@/components/home/web-threads");
+    return threads.WebThreads;
+  },
+  { ssr: false }
+);
 
 /**
  * Woven threads behind the hero, still under reduced motion. Light mode
@@ -10,11 +22,16 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
  */
 export const HeroThreads = () => {
   const reducedMotion = useReducedMotion();
+  const idle = useIdle();
+
+  if (!idle) {
+    return null;
+  }
 
   return (
     <WebThreads
       brightness={0.55}
-      className="invert dark:invert-0"
+      className="animate-in fade-in invert duration-700 dark:invert-0"
       color1="#ffffff"
       color2="#666666"
       color3="#ffffff"
