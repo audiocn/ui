@@ -3,9 +3,26 @@ import type { Page } from "@playwright/test";
 
 export const PREVIEW = '[data-slot="component-preview"]';
 
-/** The placeholders demos show until their synthesised audio is ready. */
-const PREPARING = /^Preparing (?:tracks|sounds)…$/u;
+/**
+ * A mounted example: any child of the preview but its demo-audio status,
+ * which every preview has from the start.
+ */
+export const EXAMPLE = ':scope > :not([data-slot="demo-audio-status"])';
 const AUDIO_TIMEOUT_MS = 15_000;
+
+/** Previews whose example has rendered, not just their status line. */
+export const countMountedPreviews = (page: Page) =>
+  page
+    .locator(PREVIEW)
+    .evaluateAll(
+      (previews) =>
+        previews.filter((preview) =>
+          [...preview.children].some(
+            (child) =>
+              (child as HTMLElement).dataset.slot !== "demo-audio-status"
+          )
+        ).length
+    );
 
 interface MountOptions {
   /** Also reach for each demo, so its demo audio renders, and wait for it. */
@@ -23,7 +40,7 @@ const mountFrom = async (
   }
   const preview = page.locator(PREVIEW).nth(index);
   await preview.scrollIntoViewIfNeeded();
-  await expect(preview.locator(":scope > *").first()).toBeAttached({
+  await expect(preview.locator(EXAMPLE).first()).toBeAttached({
     timeout: AUDIO_TIMEOUT_MS,
   });
   if (arm) {
@@ -41,10 +58,12 @@ const mountFrom = async (
 export const mountPreviews = async (page: Page, options: MountOptions = {}) => {
   const count = await page.locator(PREVIEW).count();
   await mountFrom(page, 0, count, options);
+  // Every preview has rendered its example, none was skipped.
+  expect(await countMountedPreviews(page)).toBe(count);
   if (options.arm) {
-    await expect(page.getByText(PREPARING)).toHaveCount(0, {
-      timeout: AUDIO_TIMEOUT_MS,
-    });
+    await expect(
+      page.locator(`${PREVIEW}[data-demo-audio="preparing"]`)
+    ).toHaveCount(0, { timeout: AUDIO_TIMEOUT_MS });
     await expect(page.locator("[data-sound-pad][data-loading]")).toHaveCount(
       0,
       { timeout: AUDIO_TIMEOUT_MS }

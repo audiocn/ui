@@ -133,4 +133,130 @@ describe("holdDemoActions", () => {
     root.dispatchEvent(new Event("pointerover"));
     expect(hurry).toHaveBeenCalledTimes(2);
   });
+
+  it("never runs a held press twice when its own click comes after the audio", async () => {
+    const { audioReady, clicks, play } = setup();
+    play.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+      })
+    );
+    // The audio is ready before the reader lets go.
+    audioReady();
+    await flush();
+    expect(clicks).toHaveBeenCalledTimes(1);
+    // Their release and its native click arrive now.
+    play.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    play.click();
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    // The next press is a press again.
+    await vi.advanceTimersByTimeAsync(200);
+    play.click();
+    expect(clicks).toHaveBeenCalledTimes(2);
+  });
+
+  it("presses a hold-mode pad for as long as the reader held it", async () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<button type="button" data-mode="hold">Drum roll</button>';
+    document.body.append(root);
+    const gate = createDemoAudioGate();
+    const audioReady = gate.need();
+    holdDemoActions(root, gate, vi.fn());
+    const pad = root.querySelector("button") as HTMLButtonElement;
+    const events: string[] = [];
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      pad.addEventListener(type, () => events.push(type));
+    }
+
+    pad.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    pad.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    events.length = 0;
+
+    audioReady();
+    await flush();
+    expect(events).toEqual(["pointerdown"]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(events).toEqual(["pointerdown", "pointerup"]);
+  });
+
+  it("holds a page-wide hotkey pressed outside the preview", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div data-slot="sound-pad-grid" data-hotkeys="global">
+        <button type="button" aria-keyshortcuts="1">Airhorn</button>
+      </div>`;
+    document.body.append(root);
+    const gate = createDemoAudioGate();
+    const audioReady = gate.need();
+    const hurry = vi.fn();
+    holdDemoActions(root, gate, hurry);
+    // The grid's own listener, on the document as with hotkeyScope="global".
+    const heard = vi.fn();
+    const listen = (event: KeyboardEvent) => heard(event.key);
+    document.addEventListener("keydown", listen);
+    try {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "1",
+        })
+      );
+      expect(heard).not.toHaveBeenCalled();
+      expect(hurry).toHaveBeenCalledTimes(1);
+      expect(gate.waiting).toBe(true);
+
+      audioReady();
+      await flush();
+      expect(heard).toHaveBeenCalledWith("1");
+    } finally {
+      document.removeEventListener("keydown", listen);
+    }
+  });
+
+  it("leaves a focus-scope grid's keys outside the preview alone", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div data-slot="sound-pad-grid" data-hotkeys="focus">
+        <button type="button" aria-keyshortcuts="1">Airhorn</button>
+      </div>`;
+    document.body.append(root);
+    const gate = createDemoAudioGate();
+    gate.need();
+    const hurry = vi.fn();
+    holdDemoActions(root, gate, hurry);
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "1",
+      })
+    );
+    expect(hurry).not.toHaveBeenCalled();
+  });
+});
+
+describe("createDemoAudioGate", () => {
+  it("tells subscribers when a later hook starts preparing again", () => {
+    const gate = createDemoAudioGate();
+    const listener = vi.fn();
+    gate.subscribe(listener);
+    gate.need()();
+    expect(gate.ready).toBe(true);
+    listener.mockClear();
+    gate.need();
+    expect(gate.ready).toBe(false);
+    expect(listener).toHaveBeenCalled();
+  });
 });

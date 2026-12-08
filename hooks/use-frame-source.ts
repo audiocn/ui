@@ -35,8 +35,9 @@ const latestOf = <T>(source: FrameSource<T>): T | undefined =>
  * render without resubscribing. With a `target`, the subscription follows that
  * element's visibility: it starts on mount, as if visible, stops when the
  * element leaves the viewport and starts again when it returns. On return, a
- * source that remembers its last frame hands it over at once, so a push
- * source that went quiet while hidden doesn't leave a stale frame on screen.
+ * source that remembers its last frame hands it over at once if it is one the
+ * element missed while hidden, so a push source that went quiet leaves no
+ * stale frame on screen. A frame already delivered is never delivered twice.
  */
 export const useFrameSource = <T>(
   source: FrameSource<T> | null | undefined,
@@ -59,16 +60,20 @@ export const useFrameSource = <T>(
     }
     let unsubscribe: (() => void) | null = null;
     let paused = false;
+    // The last frame handed over, so a return replays only a newer one.
+    let delivered: T | undefined;
+    const deliver = (frame: T) => {
+      delivered = frame;
+      handleFrame(frame);
+    };
     const attach = () => {
       if (!unsubscribe) {
-        unsubscribe = source.subscribe((frame) => {
-          handleFrame(frame);
-        });
+        unsubscribe = source.subscribe(deliver);
         handleActiveChange(true);
         const latest = paused ? latestOf(source) : undefined;
         paused = false;
-        if (latest !== undefined) {
-          handleFrame(latest);
+        if (latest !== undefined && latest !== delivered) {
+          deliver(latest);
         }
       }
     };

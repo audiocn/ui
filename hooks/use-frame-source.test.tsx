@@ -202,4 +202,31 @@ describe("meters follow their visibility", () => {
       vi.useRealTimers();
     }
   });
+
+  it("a clip indicator counts no phantom clip when it scrolls back", () => {
+    vi.useFakeTimers();
+    try {
+      const setVisible = stubVisibility();
+      // An emitter remembers its last frame, a clip here.
+      const emitter = createFrameEmitter<MeterFrame>();
+      render(<ClipIndicator holdMs={500} showCount source={emitter} />);
+      setVisible(true);
+      act(() => {
+        emitter.emit({ channels: [{ peakDb: 0, rmsDb: -6 }] });
+      });
+      expect(clipCount()).toBe("1");
+
+      // Away and back twice, with no new frame: still one clip.
+      for (let cycle = 0; cycle < 2; cycle += 1) {
+        setVisible(false);
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+        setVisible(true);
+      }
+      expect(clipCount()).toBe("1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

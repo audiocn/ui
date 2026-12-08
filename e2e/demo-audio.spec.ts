@@ -5,7 +5,11 @@ import { PREVIEW } from "./previews";
 
 declare global {
   interface Window {
-    demoAudioPlays: { kind: "buffer" | "media"; size: number }[];
+    demoAudioPlays: {
+      kind: "buffer" | "media";
+      size: number;
+      length?: number;
+    }[];
     demoAudioRenders: number;
     preparingShown: boolean;
   }
@@ -74,6 +78,7 @@ const instrument = async (
         const samples = this.buffer?.getChannelData(0) ?? new Float32Array();
         window.demoAudioPlays.push({
           kind: "buffer",
+          length: samples.length,
           size: samples.some((sample) => sample !== 0) ? 1 : 0,
         });
       }
@@ -87,7 +92,8 @@ const instrument = async (
           type,
           (event) => {
             const { key } = event as KeyboardEvent;
-            if (type === "pointerdown" || key === "Enter" || key === " ") {
+            // Any press or key but moving focus.
+            if (type === "pointerdown" || !["Shift", "Tab"].includes(key)) {
               resolve();
             }
           },
@@ -225,4 +231,57 @@ test("demo audio is prepared once the demo nears view, without any input", async
   expect(await page.evaluate(() => window.demoAudioRenders)).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.demoAudioPlays)).toEqual([]);
   expect(await page.evaluate(() => window.preparingShown)).toBe(false);
+});
+
+test("the preparing status is a live region from the start", async ({
+  page,
+}) => {
+  await page.goto("/docs/components/audio-player");
+  // In the accessibility tree while empty, so its first words are announced.
+  await expect(previewOf(page, 0).getByRole("status")).toHaveCount(1);
+});
+
+test("a drum roll pressed before its audio is ready still plays", async ({
+  page,
+}) => {
+  await instrument(page, { stallIdle: true });
+  await page.goto("/docs/components/sound-pad");
+  const preview = previewOf(page, 1);
+  await preview.scrollIntoViewIfNeeded();
+  const drumRoll = preview.getByRole("button", { name: /^Drum roll/u });
+  await expect(drumRoll).toHaveAttribute("data-mode", "hold");
+  await expect(preview).toHaveAttribute("data-demo-audio", "preparing");
+  await drumRoll.click();
+  await expect
+    .poll(() => playedRealAudio(page), { timeout: AUDIO_TIMEOUT_MS })
+    .toBe(true);
+});
+
+test("a soundboard hotkey pressed outside the preview waits for the real sound", async ({
+  page,
+}) => {
+  await instrument(page, { stallIdle: true });
+  await page.goto("/docs/blocks/soundboard");
+  const preview = previewOf(page, 0);
+  await expect(preview.locator("[data-sound-pad]").first()).toBeVisible();
+  await expect(preview).toHaveAttribute("data-demo-audio", "preparing");
+  // Focus on the page, not in the preview: the board's hotkeys are page-wide.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await page.keyboard.press("1");
+  await expect
+    .poll(() => playedRealAudio(page), { timeout: AUDIO_TIMEOUT_MS })
+    .toBe(true);
+  expect(await page.evaluate(() => window.preparingShown)).toBe(true);
+  // The silent stand-in never played (a one-sample buffer is the audio
+  // context's own unlock).
+  expect(
+    await page.evaluate(() =>
+      window.demoAudioPlays.filter(
+        ({ kind, length = 0, size }) =>
+          kind === "buffer" && size === 0 && length > 1
+      )
+    )
+  ).toEqual([]);
 });

@@ -62,7 +62,8 @@ export const createDemoAudioGate = (): DemoAudioGate => {
   return {
     need: () => {
       pending += 1;
-      if (!needed) {
+      // From nothing to wait for, or ready, to preparing: tell subscribers.
+      if (!needed || pending === 1) {
         needed = true;
         notify();
       }

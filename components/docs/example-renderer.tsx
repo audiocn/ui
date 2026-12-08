@@ -154,10 +154,12 @@ export const ExampleRenderer = ({
           </Suspense>
         ) : null}
       </DemoAudioGateContext.Provider>
-      {/* Shown when someone acts before the demo audio is ready. */}
+      {/* Shown when someone acts before the demo audio is ready. Empty, it
+          stays in the accessibility tree (visually hidden), so screen readers
+          know the live region before it speaks. */}
       <output
         aria-live="polite"
-        className="text-muted-foreground bg-background/90 pointer-events-none absolute top-2 right-2 rounded-md border px-2 py-1 text-xs empty:hidden"
+        className="text-muted-foreground bg-background/90 pointer-events-none absolute top-2 right-2 rounded-md border px-2 py-1 text-xs empty:sr-only"
         data-slot="demo-audio-status"
       >
         {waiting ? "Preparing audio…" : null}
