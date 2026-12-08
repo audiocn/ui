@@ -5,6 +5,11 @@ interface HeldAction {
   /** Child indexes from the preview to the element, to find it again. */
   path: number[];
   element: HTMLElement;
+  /**
+   * True when the element is inside the preview, so a remount can be found
+   * again by `path`. A page-wide hotkey's target (the body, say) is not.
+   */
+  inRoot: boolean;
   /** How it arrived: a pointer press, or a key (Enter, Space or a hotkey). */
   input: "key" | "pointer";
   /** The key pressed, for keyboard actions. */
@@ -122,6 +127,10 @@ export const holdDemoActions = (
   hurry: () => void
 ): (() => void) => {
   let held: HeldAction | null = null;
+  // The action being replayed, while it waits for React to commit the audio:
+  // a release in those frames still counts.
+  let replayingAction: HeldAction | null = null;
+  const releaseTimers = new Set<ReturnType<typeof setTimeout>>();
   // The held press's native click, still to come and never to run.
   let trailingClick: HTMLElement | null = null;
   let trailingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -136,7 +145,10 @@ export const holdDemoActions = (
     }
   };
 
-  const hold = (event: Event, action: Omit<HeldAction, "downAt" | "path">) => {
+  const hold = (
+    event: Event,
+    action: Omit<HeldAction, "downAt" | "inRoot" | "path">
+  ) => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (held) {
@@ -146,6 +158,7 @@ export const holdDemoActions = (
     held = {
       ...action,
       downAt: performance.now(),
+      inRoot: root.contains(action.element),
       path: pathTo(root, action.element),
     };
     gate.setWaiting(true);
@@ -154,8 +167,14 @@ export const holdDemoActions = (
 
   /** The reader let go: note how long a still-held press lasted. */
   const onRelease = (input: HeldAction["input"], key?: string) => {
-    if (held && !held.heldMs && held.input === input && held.key === key) {
-      held.heldMs = performance.now() - held.downAt;
+    const pending = held ?? replayingAction;
+    if (
+      pending &&
+      pending.heldMs === undefined &&
+      pending.input === input &&
+      pending.key === key
+    ) {
+      pending.heldMs = performance.now() - pending.downAt;
     }
     if (trailingClick && trailingTimer === null) {
       trailingTimer = setTimeout(clearTrailingClick, TRAILING_CLICK_MS);
@@ -290,7 +309,14 @@ export const holdDemoActions = (
       );
     };
     if (action.heldMs !== undefined) {
-      setTimeout(release, Math.max(MIN_HOLD_MS, action.heldMs));
+      const timer = setTimeout(
+        () => {
+          releaseTimers.delete(timer);
+          release();
+        },
+        Math.max(MIN_HOLD_MS, action.heldMs)
+      );
+      releaseTimers.add(timer);
     }
     // Otherwise the reader is still holding: their own release lets go.
   };
@@ -301,15 +327,18 @@ export const holdDemoActions = (
       return;
     }
     held = null;
+    replayingAction = action;
     await afterCommit();
+    replayingAction = null;
     gate.setWaiting(false);
     if (disposed) {
       return;
     }
+    // A control in the preview that re-rendered is found again by its place.
     const element =
-      action.element.isConnected || !root.contains(action.element)
-        ? action.element
-        : resolvePath(root, action.path);
+      action.inRoot && !action.element.isConnected
+        ? resolvePath(root, action.path)
+        : action.element;
     if (!element?.isConnected) {
       return;
     }
@@ -359,6 +388,10 @@ export const holdDemoActions = (
   return () => {
     disposed = true;
     clearTrailingClick();
+    for (const timer of releaseTimers) {
+      clearTimeout(timer);
+    }
+    releaseTimers.clear();
     unsubscribe();
     root.removeEventListener("pointerdown", onPointerDown, true);
     root.removeEventListener("click", onClick, true);

@@ -60,8 +60,10 @@ export const useFrameSource = <T>(
     }
     let unsubscribe: (() => void) | null = null;
     let paused = false;
-    // The last frame handed over, so a return replays only a newer one.
-    let delivered: T | undefined;
+    // The last frame handed over, so a return replays only a newer one. A
+    // frame the source already held at mount counts as seen: it came before
+    // this subscriber.
+    let delivered: T | undefined = latestOf(source);
     const deliver = (frame: T) => {
       delivered = frame;
       handleFrame(frame);

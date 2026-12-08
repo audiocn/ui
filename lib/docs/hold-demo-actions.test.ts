@@ -247,6 +247,96 @@ describe("holdDemoActions", () => {
   });
 });
 
+/** A hold-mode pad (the drum roll) in a preview whose audio isn't ready. */
+const holdPad = () => {
+  const root = document.createElement("div");
+  root.innerHTML = '<button type="button" data-mode="hold">Drum roll</button>';
+  document.body.append(root);
+  const gate = createDemoAudioGate();
+  const audioReady = gate.need();
+  const cleanup = holdDemoActions(root, gate, vi.fn());
+  const pad = root.querySelector("button") as HTMLButtonElement;
+  const events: string[] = [];
+  for (const type of ["pointerdown", "pointerup"]) {
+    // The reader's own release goes to the window, so these are the replay's.
+    pad.addEventListener(type, () => events.push(type));
+  }
+  return { audioReady, cleanup, events, pad };
+};
+
+describe("holdDemoActions edge cases", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  });
+
+  it("lets go of a hold-mode pad released while the replay waits for React", async () => {
+    const { audioReady, events, pad } = holdPad();
+    pad.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+      })
+    );
+    events.length = 0;
+    // The audio is ready, and the reader lets go before the replay's two
+    // frames have passed.
+    audioReady();
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    await flush();
+    expect(events).toEqual(["pointerdown"]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(events).toEqual(["pointerdown", "pointerup"]);
+  });
+
+  it("drops a pending release when the preview goes away", async () => {
+    const { audioReady, cleanup, events, pad } = holdPad();
+    pad.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+      })
+    );
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    events.length = 0;
+    audioReady();
+    await flush();
+    expect(events).toEqual(["pointerdown"]);
+    cleanup();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(events).toEqual(["pointerdown"]);
+  });
+
+  it("finds a control again when it re-rendered before the replay", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<div><button type="button">Play</button></div>';
+    document.body.append(root);
+    const gate = createDemoAudioGate();
+    const audioReady = gate.need();
+    holdDemoActions(root, gate, vi.fn());
+    const before = root.querySelector("button") as HTMLButtonElement;
+    before.click();
+
+    // React swaps the button for a new one in the same place.
+    const after = document.createElement("button");
+    after.type = "button";
+    after.textContent = "Play";
+    const clicks = vi.fn();
+    after.addEventListener("click", clicks);
+    before.replaceWith(after);
+
+    audioReady();
+    await flush();
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("createDemoAudioGate", () => {
   it("tells subscribers when a later hook starts preparing again", () => {
     const gate = createDemoAudioGate();

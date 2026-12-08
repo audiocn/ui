@@ -229,4 +229,40 @@ describe("meters follow their visibility", () => {
       vi.useRealTimers();
     }
   });
+
+  it("a clip sent before the indicator mounted never counts", () => {
+    vi.useFakeTimers();
+    try {
+      const setVisible = stubVisibility();
+      const emitter = createFrameEmitter<MeterFrame>();
+      // The source clipped before this indicator existed.
+      emitter.emit({ channels: [{ peakDb: 0, rmsDb: -6 }] });
+      render(<ClipIndicator holdMs={500} showCount source={emitter} />);
+      setVisible(true);
+      expect(clipCount()).toBe("0");
+      setVisible(false);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      setVisible(true);
+      expect(clipCount()).toBe("0");
+
+      // A clip while it is on screen still counts, and so does one it missed
+      // while hidden.
+      act(() => {
+        emitter.emit({ channels: [{ peakDb: -20, rmsDb: -26 }] });
+        emitter.emit({ channels: [{ peakDb: 0, rmsDb: -6 }] });
+      });
+      expect(clipCount()).toBe("1");
+      setVisible(false);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+        emitter.emit({ channels: [{ peakDb: 0, rmsDb: -6 }] });
+      });
+      setVisible(true);
+      expect(clipCount()).toBe("2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
