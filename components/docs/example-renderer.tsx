@@ -11,6 +11,8 @@ import {
 import { flushSync } from "react-dom";
 
 import { examples } from "@/components/docs/example-registry";
+import { hurryDemoAudio } from "@/lib/docs/demo-audio";
+import { holdDemoActions } from "@/lib/docs/hold-demo-actions";
 import {
   createDemoAudioGate,
   DemoAudioGateContext,
@@ -19,14 +21,6 @@ import { cn } from "@/lib/utils";
 
 /** Start a preview this far before it scrolls into view. */
 const PRELOAD_MARGIN = "200px";
-
-/** A reader reaching for a demo: its audio should be ready by the click. */
-const INTENT_EVENTS = [
-  "pointerover",
-  "pointerdown",
-  "focusin",
-  "keydown",
-] as const;
 
 // Printing, or a browser without IntersectionObserver, mounts every preview:
 // a printout or PDF should show the demos, not empty boxes.
@@ -113,37 +107,43 @@ export const ExampleRenderer = ({
     };
   }, []);
 
+  // Demo audio is prepared in idle time once the example mounts; an action
+  // that arrives first waits for it and then runs.
   useEffect(() => {
     const element = ref.current;
-    if (audioGate.armed || !element) {
+    if (!element) {
       return;
     }
-    const arm = () => {
-      audioGate.arm();
-      for (const type of INTENT_EVENTS) {
-        element.removeEventListener(type, arm);
-      }
-    };
-    for (const type of INTENT_EVENTS) {
-      element.addEventListener(type, arm, { passive: true });
-    }
-    return () => {
-      for (const type of INTENT_EVENTS) {
-        element.removeEventListener(type, arm);
-      }
-    };
+    return holdDemoActions(element, audioGate, hurryDemoAudio);
   }, [audioGate]);
+
+  const waiting = useSyncExternalStore(
+    audioGate.subscribe,
+    () => audioGate.waiting,
+    () => false
+  );
+  const audioState = useSyncExternalStore(
+    audioGate.subscribe,
+    () => {
+      if (!audioGate.needed) {
+        return "none";
+      }
+      return audioGate.ready ? "ready" : "preparing";
+    },
+    () => "none"
+  );
 
   return (
     <div
       className={cn(
-        "bg-background flex min-h-72 w-full justify-center rounded-xl border p-4 sm:p-10",
+        "bg-background relative flex min-h-72 w-full justify-center rounded-xl border p-4 sm:p-10",
         align === "center" && "items-center",
         align === "start" && "items-start",
         align === "end" && "items-end",
         className
       )}
       aria-busy={!mounted}
+      data-demo-audio={audioState === "none" ? undefined : audioState}
       data-slot="component-preview"
       ref={ref}
     >
@@ -154,6 +154,14 @@ export const ExampleRenderer = ({
           </Suspense>
         ) : null}
       </DemoAudioGateContext.Provider>
+      {/* Shown when someone acts before the demo audio is ready. */}
+      <output
+        aria-live="polite"
+        className="text-muted-foreground bg-background/90 pointer-events-none absolute top-2 right-2 rounded-md border px-2 py-1 text-xs empty:hidden"
+        data-slot="demo-audio-status"
+      >
+        {waiting ? "Preparing audio…" : null}
+      </output>
     </div>
   );
 };

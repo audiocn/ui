@@ -136,11 +136,13 @@ test.describe("on a phone", () => {
     await mountPreviews(page);
     const grid = page.locator('[data-slot="sound-pad-grid"]').first();
     await grid.scrollIntoViewIfNeeded();
-    // A tap readies the demo's sounds, which the grid needs to show its pads.
-    await page.locator(PREVIEW).filter({ has: grid }).tap();
-    await expect(grid.locator("[data-sound-pad]")).toHaveCount(8, {
-      timeout: 15_000,
-    });
+    // The pads are there from the start; their sounds arrive in idle time.
+    await expect(grid.locator("[data-sound-pad]")).toHaveCount(8);
+    await expect(page.locator(PREVIEW).filter({ has: grid })).toHaveAttribute(
+      "data-demo-audio",
+      "ready",
+      { timeout: 15_000 }
+    );
     const result = await grid.evaluate((element) => {
       const pads = [
         ...element.querySelectorAll<HTMLElement>("[data-sound-pad]"),
