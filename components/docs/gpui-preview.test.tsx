@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,9 +8,36 @@ import {
   resolveGpuiDemoRoot,
 } from "@/components/docs/gpui-preview";
 
+let resolvedTheme = "light";
+vi.mock("next-themes", () => ({
+  useTheme: () => ({ resolvedTheme }),
+}));
+
 const box = () =>
   document.querySelector<HTMLElement>("[data-slot='gpui-preview']");
 const frame = () => document.querySelector("iframe");
+
+const sayReady = () => {
+  const iframe = frame();
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "audiocn-gpui:ready" },
+        source: iframe?.contentWindow ?? null,
+      })
+    );
+  });
+};
+
+/** light → dark → light, as the theme toggle does. */
+const toggleThemeTwice = (rerender: (ui: ReactNode) => void) => {
+  resolvedTheme = "dark";
+  rerender(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+  expect(frame()?.getAttribute("src")).toContain("theme=dark");
+  resolvedTheme = "light";
+  rerender(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+  expect(frame()?.getAttribute("src")).toContain("theme=light");
+};
 
 describe("resolveGpuiDemoRoot", () => {
   it("is null when unset or empty, and drops trailing slashes", () => {
@@ -26,6 +54,7 @@ describe("resolveGpuiDemoRoot", () => {
 describe("GpuiPreview", () => {
   afterEach(() => {
     vi.useRealTimers();
+    resolvedTheme = "light";
   });
 
   it("without a demo root, loads nothing and points at the code", () => {
@@ -83,6 +112,49 @@ describe("GpuiPreview", () => {
           source: window,
         })
       );
+    });
+    expect(box()).toHaveAttribute("data-status", "loading");
+  });
+
+  it("a demo shown before starts over as loading when its theme comes back", () => {
+    const { rerender } = render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+    sayReady();
+    expect(box()).toHaveAttribute("data-status", "ready");
+    toggleThemeTwice(rerender);
+    // A fresh iframe: the overlay stays until this one says it's ready.
+    expect(box()).toHaveAttribute("data-status", "loading");
+    sayReady();
+    expect(box()).toHaveAttribute("data-status", "ready");
+  });
+
+  it("a demo that failed is tried again when its theme comes back", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+    const first = frame();
+    if (!first) {
+      throw new Error("expected an iframe");
+    }
+    fireEvent.load(first);
+    act(() => {
+      vi.advanceTimersByTime(GPUI_READY_TIMEOUT_MS);
+    });
+    expect(box()).toHaveAttribute("data-status", "failed");
+    toggleThemeTwice(rerender);
+    expect(box()).toHaveAttribute("data-status", "loading");
+    expect(frame()).not.toBeNull();
+  });
+
+  it("waits for the new iframe's load before timing out again", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+    const first = frame();
+    if (!first) {
+      throw new Error("expected an iframe");
+    }
+    fireEvent.load(first);
+    toggleThemeTwice(rerender);
+    act(() => {
+      vi.advanceTimersByTime(GPUI_READY_TIMEOUT_MS * 2);
     });
     expect(box()).toHaveAttribute("data-status", "loading");
   });
