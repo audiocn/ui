@@ -462,6 +462,9 @@ pub fn parse_css_color(value: &str) -> Option<Hsla> {
         return Some(oklcha(l, c, h, a));
     }
     let hex = value.strip_prefix('#')?;
+    if !hex.is_ascii() {
+        return None;
+    }
     let expand = |s: &str| -> Option<u32> { u32::from_str_radix(s, 16).ok() };
     let (r, g, b, a) = match hex.len() {
         3 => {
@@ -565,5 +568,14 @@ mod tests {
     fn parses_alpha() {
         let c = parse_css_color("oklch(1 0 0 / 10%)").unwrap();
         assert!(close(c.a, 0.1));
+    }
+
+    #[test]
+    fn parse_css_color_rejects_non_ascii_hex_without_panicking() {
+        // 6-byte and 8-byte UTF-8 strings whose byte boundaries split multibyte chars.
+        assert_eq!(parse_css_color("#aéabc"), None);
+        assert_eq!(parse_css_color("#aéabcde"), None);
+        assert_eq!(parse_css_color("#ééé"), None);
+        assert_eq!(parse_css_color("#🎉ab"), None);
     }
 }

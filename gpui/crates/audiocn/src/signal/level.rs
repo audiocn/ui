@@ -186,7 +186,20 @@ impl PartialEq for Db {
 pub struct LevelSamplerState {
     sampler: LevelSampler,
     source: Option<FrameSource<MeterFrame>>,
-    timer: Option<(u64, Task<()>)>,
+    timer: Option<(Duration, Task<()>)>,
+}
+
+/// Converts `interval_ms` into a safe timer [`Duration`], matching JS `setInterval`
+/// where non-finite, non-positive, or > 32-bit-ms values fall back to 1 ms.
+fn timer_duration(interval_ms: f64) -> Duration {
+    const MIN_MS: f64 = 1.0;
+    const MAX_MS: f64 = i32::MAX as f64;
+    let ms = if !interval_ms.is_finite() || interval_ms > MAX_MS {
+        MIN_MS
+    } else {
+        interval_ms.max(MIN_MS)
+    };
+    Duration::from_secs_f64(ms / 1000.0)
 }
 
 /// `useLevel` for GPUI: samples `source` every `options.interval_ms` on a
@@ -213,17 +226,14 @@ pub fn use_level(
             state.sampler.set_options(options.clone());
         }
         state.source = source;
-        let interval_ms = options.interval_ms.max(1.0);
-        let key = interval_ms.to_bits();
+        let duration = timer_duration(options.interval_ms);
         let wants_timer = options.enabled && state.source.is_some();
         match (&state.timer, wants_timer) {
-            (Some((current, _)), true) if *current == key => {}
+            (Some((current, _)), true) if *current == duration => {}
             (_, true) => {
                 let task = cx.spawn(async move |this, cx| {
                     loop {
-                        cx.background_executor()
-                            .timer(Duration::from_secs_f64(interval_ms / 1000.0))
-                            .await;
+                        cx.background_executor().timer(duration).await;
                         let alive = this.update(cx, |state, cx| {
                             let changed = match &state.source {
                                 Some(source) => state.sampler.sample(source),
@@ -238,7 +248,7 @@ pub fn use_level(
                         }
                     }
                 });
-                state.timer = Some((key, task));
+                state.timer = Some((duration, task));
             }
             (_, false) => state.timer = None,
         }
@@ -324,5 +334,53 @@ mod tests {
         assert!(!level.sample(&emitter.source()));
         assert_eq!(level.state().peak_db, f32::NEG_INFINITY);
         assert_eq!(level.state().zone, MeterZoneName::Ok);
+    }
+
+    #[gpui::test]
+    fn use_level_does_not_panic_on_infinite_or_overflowing_interval(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render, div};
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct Probe {
+            source: FrameSource<MeterFrame>,
+            interval_ms: f64,
+            last_peak: Rc<Cell<f32>>,
+        }
+
+        impl Render for Probe {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let state = use_level(
+                    "probe-level",
+                    Some(self.source.clone()),
+                    LevelOptions {
+                        interval_ms: self.interval_ms,
+                        ..Default::default()
+                    },
+                    window,
+                    cx,
+                );
+                self.last_peak.set(state.peak_db);
+                div()
+            }
+        }
+
+        for interval_ms in [f64::INFINITY, 1e300] {
+            let emitter = FrameEmitter::<MeterFrame>::new();
+            emitter.emit(MeterFrame::mono(ChannelLevel::new(-6.0)));
+            let last_peak = Rc::new(Cell::new(f32::NEG_INFINITY));
+            let source = emitter.source();
+            let peak_ref = last_peak.clone();
+            let (_view, vcx) = cx.add_window_view(move |_window, _cx| Probe {
+                source: source.clone(),
+                interval_ms,
+                last_peak: peak_ref.clone(),
+            });
+            vcx.run_until_parked();
+            vcx.background_executor
+                .advance_clock(Duration::from_millis(2));
+            vcx.run_until_parked();
+            assert_eq!(last_peak.get(), -6.0);
+        }
     }
 }
