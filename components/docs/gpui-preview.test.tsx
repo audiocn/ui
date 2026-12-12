@@ -1,0 +1,89 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  GPUI_READY_TIMEOUT_MS,
+  GpuiPreview,
+  resolveGpuiDemoRoot,
+} from "@/components/docs/gpui-preview";
+
+const box = () =>
+  document.querySelector<HTMLElement>("[data-slot='gpui-preview']");
+const frame = () => document.querySelector("iframe");
+
+describe("resolveGpuiDemoRoot", () => {
+  it("is null when unset or empty, and drops trailing slashes", () => {
+    // oxlint-disable-next-line unicorn/no-useless-undefined
+    expect(resolveGpuiDemoRoot(undefined)).toBeNull();
+    expect(resolveGpuiDemoRoot("  ")).toBeNull();
+    expect(resolveGpuiDemoRoot("/gpui/")).toBe("/gpui");
+    expect(resolveGpuiDemoRoot("https://demos.example/abc//")).toBe(
+      "https://demos.example/abc"
+    );
+  });
+});
+
+describe("GpuiPreview", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("without a demo root, loads nothing and points at the code", () => {
+    render(<GpuiPreview demo="knob" demoRoot={null} />);
+    expect(frame()).toBeNull();
+    expect(box()).toHaveAttribute("data-status", "unavailable");
+    expect(screen.getByText(/not in this build/u)).toBeInTheDocument();
+  });
+
+  it("loads the demo from the root with its theme and variant", () => {
+    render(<GpuiPreview demo="knob" demoRoot="/gpui" variant="metal" />);
+    const src = new URL(frame()?.getAttribute("src") ?? "", "https://x.test");
+    expect(src.pathname).toBe("/gpui/index.html");
+    expect(src.searchParams.get("demo")).toBe("knob");
+    expect(src.searchParams.get("variant")).toBe("metal");
+    expect(box()).toHaveAttribute("data-status", "loading");
+  });
+
+  it("shows the demo once it says it's ready", () => {
+    render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+    const iframe = frame();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "audiocn-gpui:ready" },
+          source: iframe?.contentWindow ?? null,
+        })
+      );
+    });
+    expect(box()).toHaveAttribute("data-status", "ready");
+  });
+
+  it("gives up when the page loads but the demo never starts", () => {
+    vi.useFakeTimers();
+    render(<GpuiPreview demo="knob" demoRoot="/missing" />);
+    const iframe = frame();
+    if (!iframe) {
+      throw new Error("expected an iframe");
+    }
+    fireEvent.load(iframe);
+    act(() => {
+      vi.advanceTimersByTime(GPUI_READY_TIMEOUT_MS);
+    });
+    expect(box()).toHaveAttribute("data-status", "failed");
+    expect(frame()).toBeNull();
+    expect(screen.getByText(/didn't load/u)).toBeInTheDocument();
+  });
+
+  it("ignores messages from other frames", () => {
+    render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "audiocn-gpui:ready" },
+          source: window,
+        })
+      );
+    });
+    expect(box()).toHaveAttribute("data-status", "loading");
+  });
+});
