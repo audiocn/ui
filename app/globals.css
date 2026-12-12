@@ -4,6 +4,9 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 
+/* The Rust port: its .rs files are not class sources. */
+@source not "../gpui";
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
