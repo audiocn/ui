@@ -39,6 +39,9 @@ next-env.d.ts
 # fumadocs
 .source
 
+# local build caches
+/.cache/
+
 # built registry
 /public/r
 

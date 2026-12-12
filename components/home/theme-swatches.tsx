@@ -2,8 +2,8 @@
 
 import type { CSSProperties } from "react";
 
-import { useSiteTheme } from "@/components/docs/theme-picker";
 import { Button } from "@/components/ui/button";
+import { useSiteTheme } from "@/hooks/use-site-theme";
 import { THEMES } from "@/lib/docs/site-themes";
 
 /** Retheme the whole showcase at once, in sync with the navbar picker. */

@@ -40,7 +40,10 @@ export const QuickAudioPopover = ({
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const microphone = useMicrophone({ deviceId });
-  const analyser = useAudioAnalyser(microphone.stream, { enabled: !muted });
+  const analyser = useAudioAnalyser(microphone.stream, {
+    enabled: !muted,
+    fftSize: 1024,
+  });
   const system = useSystemAudio();
   const live = microphone.status === "active" && !muted;
 

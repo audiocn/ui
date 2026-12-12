@@ -1,19 +1,89 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import path from "node:path";
 
 import { createBrandArchive } from "./create-brand-archive.mjs";
 
+const force = process.argv.includes("--force");
+const cacheFile = new URL("../.cache/brand-build.sha256", import.meta.url);
 const require = createRequire(import.meta.url);
-const nextRequire = createRequire(require.resolve("next/package.json"));
+const nextPkgPath = require.resolve("next/package.json");
+const nextRequire = createRequire(nextPkgPath);
+const sharpPkgPath = path.resolve(
+  path.dirname(nextRequire.resolve("sharp")),
+  "../package.json"
+);
+
+const inputUrls = [
+  new URL("../public/brand/logo.svg", import.meta.url),
+  new URL("../public/brand/favicon.svg", import.meta.url),
+  new URL("../public/brand/wordmark.svg", import.meta.url),
+  new URL("build-brand-icons.mjs", import.meta.url),
+  new URL("create-brand-archive.mjs", import.meta.url),
+];
+
+const outputUrls = [
+  new URL("../app/icon.svg", import.meta.url),
+  new URL("../app/favicon.ico", import.meta.url),
+  new URL("../app/icon.png", import.meta.url),
+  new URL("../app/apple-icon.png", import.meta.url),
+  new URL("../public/brand/logo-white.svg", import.meta.url),
+  new URL("../public/brand/wordmark-white.svg", import.meta.url),
+  new URL("../public/brand/logo.png", import.meta.url),
+  new URL("../public/brand/logo-white.png", import.meta.url),
+  new URL("../public/brand/wordmark.png", import.meta.url),
+  new URL("../public/brand/wordmark-white.png", import.meta.url),
+  new URL("../public/brand/audiocn-brand-assets.zip", import.meta.url),
+  new URL("../lib/brand-assets.json", import.meta.url),
+];
+
+const readPackageVersion = async (pkgPath) => {
+  const raw = await readFile(pkgPath, "utf-8");
+  const { version } = JSON.parse(raw);
+  return String(version ?? "");
+};
+
+const [inputBytes, nextVersion, sharpVersion] = await Promise.all([
+  Promise.all(inputUrls.map((url) => readFile(url))),
+  readPackageVersion(nextPkgPath),
+  readPackageVersion(sharpPkgPath),
+]);
+
+const computeDigest = (outputBytesList) => {
+  const hash = createHash("sha256");
+  hash.update(`next:${nextVersion}\0sharp:${sharpVersion}\0`);
+  for (const bytes of inputBytes) {
+    hash.update(bytes);
+    hash.update("\0");
+  }
+  for (const bytes of outputBytesList) {
+    hash.update(bytes);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+};
+
+if (!force) {
+  try {
+    const [rawCached, existingOutputs] = await Promise.all([
+      readFile(cacheFile, "utf-8"),
+      Promise.all(outputUrls.map((url) => readFile(url))),
+    ]);
+    if (rawCached.trim() === computeDigest(existingOutputs)) {
+      process.exit(0);
+    }
+  } catch {
+    // Missing cache or output file; rebuild below.
+  }
+}
+
 const sharp = nextRequire("sharp");
 const svgDensity = 144;
-const logo = await readFile(
-  new URL("../public/brand/logo.svg", import.meta.url)
-);
-const icon = await readFile(
-  new URL("../public/brand/favicon.svg", import.meta.url),
-  "utf-8"
-);
+const [logo, iconBytes, wordmarkBytes] = inputBytes;
+const icon = iconBytes.toString("utf-8");
+const wordmark = wordmarkBytes.toString("utf-8");
+
 await writeFile(new URL("../app/icon.svg", import.meta.url), icon);
 const sizes = [16, 32, 48];
 const frames = await Promise.all(
@@ -57,10 +127,6 @@ await sharp(Buffer.from(icon), { density: svgDensity })
   .png()
   .toFile(new URL("../app/apple-icon.png", import.meta.url).pathname);
 
-const wordmark = await readFile(
-  new URL("../public/brand/wordmark.svg", import.meta.url),
-  "utf-8"
-);
 const whiteLogo = logo.toString().replace('stroke="#000"', 'stroke="#fff"');
 const whiteWordmark = wordmark.replace('fill="#000"', 'fill="#fff"');
 const assetExports = [
@@ -100,3 +166,9 @@ await writeFile(
   new URL("../lib/brand-assets.json", import.meta.url),
   `${JSON.stringify({ logomarkSVG: logo.toString(), logotypeSVG: wordmark }, null, 2)}\n`
 );
+
+const writtenOutputs = await Promise.all(
+  outputUrls.map((url) => readFile(url))
+);
+await mkdir(new URL("../.cache", import.meta.url), { recursive: true });
+await writeFile(cacheFile, `${computeDigest(writtenOutputs)}\n`);

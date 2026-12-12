@@ -28,8 +28,8 @@ const formatsFor = (locales: Intl.LocalesArgument) =>
 export interface GitHubStarsProps {
   /** GitHub repository in `owner/repo` format. */
   repo: string;
-  /** Number of stars to display. */
-  stargazersCount: number;
+  /** Number of stars to display, or null/undefined while loading or unavailable. */
+  stargazersCount?: number | null;
   /**
    * Locales for number formatting.
    * @default "en-US"
@@ -46,16 +46,21 @@ export const GitHubStars = ({
   stargazersCount,
   locales = DEFAULT_LOCALES,
 }: GitHubStarsProps) => {
+  const hasCount = typeof stargazersCount === "number";
   const formats = formatsFor(locales);
-  const compactCount = formats.compact.format(stargazersCount).toLowerCase();
-  const fullCount = formats.full.format(stargazersCount);
+  const compactCount = hasCount
+    ? formats.compact.format(stargazersCount).toLowerCase()
+    : null;
+  const fullCount = hasCount ? formats.full.format(stargazersCount) : null;
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <a
-            aria-label={`${fullCount} stars on GitHub`}
+            aria-label={
+              fullCount ? `${fullCount} stars on GitHub` : "GitHub repository"
+            }
             className={cn(
               buttonVariants({ variant: "ghost" }),
               "gap-1.5 pr-1.5 pl-2"
@@ -72,14 +77,19 @@ export const GitHubStars = ({
               />
             </svg>
 
-            <span className="text-muted-foreground text-xs/none tabular-nums">
-              {compactCount}
+            <span
+              aria-hidden={!hasCount || undefined}
+              className="text-muted-foreground inline-block min-w-6 text-right text-xs/none tabular-nums"
+            >
+              {compactCount ?? "\u00A0"}
             </span>
           </a>
         }
       />
 
-      <TooltipContent>{fullCount} stars</TooltipContent>
+      <TooltipContent>
+        {fullCount ? `${fullCount} stars` : "View on GitHub"}
+      </TooltipContent>
     </Tooltip>
   );
 };

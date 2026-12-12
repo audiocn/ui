@@ -6,6 +6,7 @@ export const SPECTRUM_MIN_DB = -100;
 export const SPECTRUM_MAX_DB = -30;
 
 const POWER_DB_FACTOR = 10;
+const LN10_OVER_POWER_DB_FACTOR = Math.LN10 / POWER_DB_FACTOR;
 
 /** `count + 1` band edges in Hz, spaced evenly on a log scale. */
 export const logBandEdges = (
@@ -54,7 +55,7 @@ export const bandsFromSpectrum = (
     const last = clamp(high, first + 1, binCount);
     let power = 0;
     for (let bin = first; bin < last; bin += 1) {
-      power += 10 ** ((spectrumDb[bin] ?? minDb) / POWER_DB_FACTOR);
+      power += Math.exp((spectrumDb[bin] ?? minDb) * LN10_OVER_POWER_DB_FACTOR);
     }
     const meanDb = POWER_DB_FACTOR * Math.log10(power / (last - first));
     out[band] = clamp((meanDb - minDb) / (maxDb - minDb), 0, 1);

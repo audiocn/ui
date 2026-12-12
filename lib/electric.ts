@@ -172,7 +172,9 @@ export const moveSparks = (
   seconds: number,
   gravity: number
 ): void => {
-  for (const [slot, life] of sparks.life.entries()) {
+  const count = sparks.life.length;
+  for (let slot = 0; slot < count; slot += 1) {
+    const life = sparks.life[slot] ?? 0;
     if (life > 0) {
       const age = (sparks.age[slot] ?? 0) + seconds * 1000;
       sparks.age[slot] = age;
@@ -197,7 +199,9 @@ export const strokeSparks = (
   trailSeconds: number
 ): void => {
   context.lineWidth = lineWidth;
-  for (const [slot, life] of sparks.life.entries()) {
+  const count = sparks.life.length;
+  for (let slot = 0; slot < count; slot += 1) {
+    const life = sparks.life[slot] ?? 0;
     if (life > 0) {
       const x = sparks.x[slot] ?? 0;
       const y = sparks.y[slot] ?? 0;

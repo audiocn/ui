@@ -80,14 +80,22 @@ export interface FormatDbOptions {
   floorDb?: number;
 }
 
+const isZeroMagnitude = (magnitude: string): boolean => {
+  for (let index = 0; index < magnitude.length; index += 1) {
+    const code = magnitude.codePointAt(index);
+    if (code !== 48 && code !== 46) {
+      return false;
+    }
+  }
+  return true;
+};
+
 /** Formats decibels for display: "−12.3 dB", "+3.0 dB", "−∞ dB". */
-export const formatDb = (db: number, options: FormatDbOptions = {}): string => {
-  const {
-    decimals = 1,
-    unit = true,
-    sign = "auto",
-    floorDb = SILENCE_DB,
-  } = options;
+export const formatDb = (db: number, options?: FormatDbOptions): string => {
+  const decimals = options?.decimals ?? 1;
+  const unit = options?.unit ?? true;
+  const sign = options?.sign ?? "auto";
+  const floorDb = options?.floorDb ?? SILENCE_DB;
   const suffix = unit ? " dB" : "";
 
   // No reading yet. Two hyphens rather than a dash: hosts such as Videorc ban
@@ -100,24 +108,43 @@ export const formatDb = (db: number, options: FormatDbOptions = {}): string => {
     return `${prefix}${INFINITY_SIGN}${suffix}`;
   }
 
-  const rounded = Number(db.toFixed(decimals));
-  const magnitude = Math.abs(rounded).toFixed(decimals);
+  const magnitude = Math.abs(db).toFixed(decimals);
 
-  if (rounded === 0 || sign === "never") {
+  if (sign === "never" || isZeroMagnitude(magnitude)) {
     return `${magnitude}${suffix}`;
   }
-  if (rounded < 0) {
+  if (db < 0) {
     return `${MINUS_SIGN}${magnitude}${suffix}`;
   }
   const plus = sign === "auto" ? "+" : "";
   return `${plus}${magnitude}${suffix}`;
 };
 
+const isIndexed = (
+  samples: ArrayLike<number> | Iterable<number>
+): samples is ArrayLike<number> =>
+  Array.isArray(samples) ||
+  ArrayBuffer.isView(samples) ||
+  typeof (samples as ArrayLike<number>).length === "number";
+
 /** Sample peak of a block of samples, in dBFS. */
-export const peakDb = (samples: Iterable<number>): number => {
+export const peakDb = (
+  samples: ArrayLike<number> | Iterable<number>
+): number => {
   let peak = 0;
+  if (isIndexed(samples)) {
+    const { length } = samples;
+    for (let index = 0; index < length; index += 1) {
+      const sample = samples[index] ?? 0;
+      const magnitude = sample < 0 ? -sample : sample;
+      if (magnitude > peak) {
+        peak = magnitude;
+      }
+    }
+    return gainToDb(peak);
+  }
   for (const sample of samples) {
-    const magnitude = Math.abs(sample);
+    const magnitude = sample < 0 ? -sample : sample;
     if (magnitude > peak) {
       peak = magnitude;
     }
@@ -126,8 +153,21 @@ export const peakDb = (samples: Iterable<number>): number => {
 };
 
 /** RMS level of a block of samples, in dBFS. */
-export const rmsDb = (samples: Iterable<number>): number => {
+export const rmsDb = (
+  samples: ArrayLike<number> | Iterable<number>
+): number => {
   let sumOfSquares = 0;
+  if (isIndexed(samples)) {
+    const { length } = samples;
+    if (length === 0) {
+      return SILENCE_DB;
+    }
+    for (let index = 0; index < length; index += 1) {
+      const sample = samples[index] ?? 0;
+      sumOfSquares += sample * sample;
+    }
+    return gainToDb(Math.sqrt(sumOfSquares / length));
+  }
   let count = 0;
   for (const sample of samples) {
     sumOfSquares += sample * sample;
@@ -137,4 +177,32 @@ export const rmsDb = (samples: Iterable<number>): number => {
     return SILENCE_DB;
   }
   return gainToDb(Math.sqrt(sumOfSquares / count));
+};
+
+/**
+ * Measures sample peak and RMS level of a block of samples in a single pass,
+ * writing into `out` to avoid per-frame allocations.
+ */
+export const measureChannelLevel = (
+  samples: ArrayLike<number>,
+  out: { peakDb: number; rmsDb?: number }
+): void => {
+  const { length } = samples;
+  if (length === 0) {
+    out.peakDb = SILENCE_DB;
+    out.rmsDb = SILENCE_DB;
+    return;
+  }
+  let peak = 0;
+  let sumOfSquares = 0;
+  for (let index = 0; index < length; index += 1) {
+    const sample = samples[index] ?? 0;
+    const magnitude = sample < 0 ? -sample : sample;
+    if (magnitude > peak) {
+      peak = magnitude;
+    }
+    sumOfSquares += sample * sample;
+  }
+  out.peakDb = gainToDb(peak);
+  out.rmsDb = gainToDb(Math.sqrt(sumOfSquares / length));
 };

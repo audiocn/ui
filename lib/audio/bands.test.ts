@@ -6,6 +6,33 @@ import {
   resampleLevels,
 } from "@/lib/audio/bands";
 
+const legacyBandsFromSpectrum = (
+  spectrumDb: Float32Array,
+  sampleRate: number,
+  edges: Float32Array,
+  out: Float32Array
+) => {
+  const binCount = spectrumDb.length;
+  const hzPerBin = sampleRate / 2 / binCount;
+  const bandCount = Math.min(out.length, edges.length - 1);
+  for (let band = 0; band < bandCount; band += 1) {
+    const low = Math.floor((edges[band] ?? 0) / hzPerBin);
+    const high = Math.max(
+      low + 1,
+      Math.ceil((edges[band + 1] ?? 0) / hzPerBin)
+    );
+    const first = Math.min(binCount - 1, Math.max(0, low));
+    const last = Math.min(binCount, Math.max(first + 1, high));
+    let power = 0;
+    for (let bin = first; bin < last; bin += 1) {
+      power += 10 ** ((spectrumDb[bin] ?? -100) / 10);
+    }
+    const meanDb = 10 * Math.log10(power / (last - first));
+    out[band] = Math.min(1, Math.max(0, (meanDb - -100) / (-30 - -100)));
+  }
+  return out;
+};
+
 describe("logBandEdges", () => {
   it("covers the range with no gaps", () => {
     const edges = logBandEdges(10, 20, 20_000);
@@ -39,6 +66,34 @@ describe("bandsFromSpectrum", () => {
     );
     expect(bands[0]).toBe(1);
     expect(bands[3]).toBe(0);
+  });
+
+  it("matches the power-of-10 reference across 512-bin and 1024-bin spectra", () => {
+    for (const binCount of [512, 1024]) {
+      const spectrum = Float32Array.from(
+        { length: binCount },
+        (_, index) =>
+          -95 +
+          60 * Math.exp(-(((index - 36) / 28) ** 2)) +
+          Math.sin(index * 0.2) * 8
+      );
+      const edges = logBandEdges(32, 40, 16_000);
+      const expected = legacyBandsFromSpectrum(
+        spectrum,
+        48_000,
+        edges,
+        new Float32Array(32)
+      );
+      const actual = bandsFromSpectrum(
+        spectrum,
+        48_000,
+        edges,
+        new Float32Array(32)
+      );
+      for (let index = 0; index < 32; index += 1) {
+        expect(actual[index]).toBeCloseTo(expected[index] ?? 0, 5);
+      }
+    }
   });
 });
 

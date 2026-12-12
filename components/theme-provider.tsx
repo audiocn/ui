@@ -3,6 +3,8 @@
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import * as React from "react";
 
+import { useSiteTheme } from "@/hooks/use-site-theme";
+
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -17,6 +19,7 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 };
 
 const ThemeHotkey = () => {
+  useSiteTheme();
   const { resolvedTheme, setTheme } = useTheme();
   // Reads the current theme on each press, so the listener isn't replaced
   // every time the theme changes.

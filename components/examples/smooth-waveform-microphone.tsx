@@ -7,7 +7,7 @@ import { useMicrophone } from "@/hooks/use-microphone";
 
 const SmoothWaveformMicrophone = () => {
   const microphone = useMicrophone();
-  const analyser = useAudioAnalyser(microphone.stream);
+  const analyser = useAudioAnalyser(microphone.stream, { fftSize: 1024 });
   const listening = microphone.status === "active";
 
   return (
