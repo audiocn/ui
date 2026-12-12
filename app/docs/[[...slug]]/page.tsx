@@ -14,7 +14,7 @@ import {
   markdownUrlFor,
 } from "@/lib/docs/ai-prompt";
 import { GPUI_BASE, frameworkOf, twinPath } from "@/lib/docs/framework";
-import { gpuiModulePath } from "@/lib/docs/gpui-source";
+import { gpuiSourceUrl } from "@/lib/docs/gpui-source";
 import {
   registryItemForPath,
   registryItemPath,
@@ -24,15 +24,6 @@ import { siteConfig } from "@/lib/site";
 import { getPageMetadata } from "@/lib/social-metadata";
 import { source } from "@/lib/source";
 import { getMDXComponents } from "@/mdx-components";
-
-/** A GPUI page's Rust module, as raw text the "Copy component source" action can fetch. */
-const gpuiRawSourceUrl = (pathname: string): string | undefined => {
-  const file = gpuiModulePath(pathname);
-  return (
-    file &&
-    `https://raw.githubusercontent.com/${siteConfig.githubRepo}/main/${file}`
-  );
-};
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
@@ -52,7 +43,8 @@ const Page = async ({ params }: PageProps) => {
   const item = registryItemForPath(
     gpui ? twinPath(page.url, "react") : page.url
   );
-  const gpuiSource = gpui ? gpuiRawSourceUrl(page.url) : undefined;
+  // Served by this site (`app/gpui-source`), so it works while the repo is private.
+  const gpuiSource = gpui ? gpuiSourceUrl(page.url) : undefined;
 
   return (
     <DocsPage full={page.data.full} toc={page.data.toc}>

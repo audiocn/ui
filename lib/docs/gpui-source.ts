@@ -130,3 +130,15 @@ export const gpuiModulePath = (pathname: string): string | undefined => {
   }
   return undefined;
 };
+
+/** Where this site serves the crate's sources as plain text (B4: same origin, no GitHub). */
+export const GPUI_SOURCE_BASE = "/gpui-source";
+
+/**
+ * The URL of a GPUI page's Rust module on this site, for "Copy component
+ * source": `/docs/gpui/components/knob` → `/gpui-source/components/knob`.
+ */
+export const gpuiSourceUrl = (pathname: string): string | undefined =>
+  gpuiModulePath(pathname) === undefined
+    ? undefined
+    : `${GPUI_SOURCE_BASE}${pathname.replace(/^\/docs\/gpui/u, "")}`;
