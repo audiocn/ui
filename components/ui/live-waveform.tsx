@@ -89,6 +89,11 @@ export interface LiveWaveformProps extends ComponentProps<"div"> {
   active?: boolean;
   /** Visual gain. Default 1. */
   sensitivity?: number;
+  /**
+   * Stop reading `source` while the waveform is offscreen, so its analysis
+   * stops too. Default true.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<LiveWaveformActions>;
 }
 
@@ -369,6 +374,7 @@ export const LiveWaveform = ({
   active = true,
   sensitivity = 1,
   actionsRef,
+  pauseWhenHidden = true,
   className,
   ref,
   ...props
@@ -404,7 +410,7 @@ export const LiveWaveform = ({
     wakeRef.current();
   }, []);
 
-  useFrameSource(source, paint);
+  useFrameSource(source, paint, { pauseWhenHidden, target: canvasRef });
 
   useImperativeHandle(
     actionsRef,

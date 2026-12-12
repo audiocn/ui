@@ -10,7 +10,7 @@ import { useVisibility } from "@/hooks/use-visibility";
 import { createBarLevels } from "@/lib/audio/bar-levels";
 import type { BarIdle } from "@/lib/audio/bar-levels";
 import { clamp } from "@/lib/audio/decibels";
-import { subscribeFrame } from "@/lib/audio/frame-loop";
+import { createFrameTask } from "@/lib/audio/frame-loop";
 import type { FrameSource, Orientation, VisualFrame } from "@/lib/audio/types";
 import {
   ELECTRIC_CANVAS_CLASS,
@@ -31,6 +31,10 @@ import type {
   ElectricSparks,
 } from "@/lib/electric";
 import { cn } from "@/lib/utils";
+
+const noop = () => {
+  // Nothing to wake yet.
+};
 
 const DEFAULT_BAR_COUNT = 16;
 const DEFAULT_MIN_LEVEL = 0.08;
@@ -126,6 +130,11 @@ export interface ElectricBarVisualizerProps extends ComponentProps<"div"> {
   barWidth?: number;
   /** Gap between bars in pixels. Default 4. */
   barGap?: number;
+  /**
+   * Stop reading `source` while the visualizer is offscreen, so its analysis
+   * stops too. Default true.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<ElectricBarVisualizerActions>;
 }
 
@@ -449,10 +458,9 @@ export const createElectricScene = ({
     levels: Float32Array,
     layout: ElectricLayout
   ) => {
-    const seconds =
-      lastMs === 0
-        ? FRAME_SECONDS
-        : clamp((nowMs - lastMs) / MS_PER_SECOND, 0, MAX_STEP_SECONDS);
+    const elapsedSeconds =
+      lastMs === 0 ? FRAME_SECONDS : (nowMs - lastMs) / MS_PER_SECOND;
+    const seconds = clamp(elapsedSeconds, 0, MAX_STEP_SECONDS);
     lastMs = nowMs;
     if (reducedMotion) {
       return;
@@ -470,7 +478,7 @@ export const createElectricScene = ({
       if (primed) {
         emitSparks(nowMs, levels, layout);
       }
-      moveSparks(pool, seconds, SPARK_GRAVITY);
+      moveSparks(pool, seconds, SPARK_GRAVITY, Math.max(0, elapsedSeconds));
     }
     previous.set(levels);
     primed = true;
@@ -727,6 +735,7 @@ export const ElectricBarVisualizer = ({
   barWidth = DEFAULT_BAR_WIDTH,
   barGap = DEFAULT_BAR_GAP,
   actionsRef,
+  pauseWhenHidden = true,
   className,
   ref,
   ...props
@@ -735,7 +744,13 @@ export const ElectricBarVisualizer = ({
   const orientation = orientationProp ?? config.orientation ?? "horizontal";
   const reducedMotion = useReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const visibleRef = useVisibility(rootRef);
+  // Wakes the paint loop when the element comes back into view.
+  const wakeRef = useRef<() => void>(noop);
+  const visibleRef = useVisibility(rootRef, (visible) => {
+    if (visible) {
+      wakeRef.current();
+    }
+  });
   const glowRef = useRef<HTMLCanvasElement | null>(null);
   const mainRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<ArrayLike<number> | null>(null);
@@ -744,9 +759,13 @@ export const ElectricBarVisualizer = ({
     inputRef.current = next;
   }, []);
 
-  useFrameSource(source, (frame) => {
-    inputRef.current = frame.bands;
-  });
+  useFrameSource(
+    source,
+    (frame) => {
+      inputRef.current = frame.bands;
+    },
+    { pauseWhenHidden, target: rootRef }
+  );
 
   // Clear only when levels go from set to unset, so the bars fall instead of
   // freezing, without wiping levels painted through the handle on re-runs.
@@ -843,9 +862,19 @@ export const ElectricBarVisualizer = ({
       paintMain(mainContext, input);
     };
 
-    const unsubscribe = subscribeFrame(tick);
+    // Sleeps while the element is out of view, so a hidden painter requests
+    // no frames at all; the visibility callback wakes it.
+    const task = createFrameTask((nowMs) => {
+      if (!visibleRef.current) {
+        return false;
+      }
+      tick(nowMs);
+      return true;
+    });
+    wakeRef.current = task.wake;
     return () => {
-      unsubscribe();
+      wakeRef.current = noop;
+      task.stop();
       observer.disconnect();
       delete root.dataset.active;
     };

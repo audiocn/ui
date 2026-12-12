@@ -196,6 +196,7 @@ export const SoundPadGrid = ({
           "grid grid-cols-(--pad-columns) gap-(--pad-gap) [--pad-gap:0.5rem]",
           className
         )}
+        data-hotkeys={hotkeys ? hotkeyScope : undefined}
         data-slot="sound-pad-grid"
         onKeyDown={(event) => {
           onKeyDown?.(event);

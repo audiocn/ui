@@ -170,13 +170,19 @@ export const emitSpark = (
 export const moveSparks = (
   sparks: ElectricSparks,
   seconds: number,
-  gravity: number
+  gravity: number,
+  /**
+   * Real time since the last step, when `seconds` was capped. Sparks age by
+   * it, so a painter that slept offscreen doesn't wake to sparks frozen
+   * mid-flight. Defaults to `seconds`.
+   */
+  elapsedSeconds = seconds
 ): void => {
   const count = sparks.life.length;
   for (let slot = 0; slot < count; slot += 1) {
     const life = sparks.life[slot] ?? 0;
     if (life > 0) {
-      const age = (sparks.age[slot] ?? 0) + seconds * 1000;
+      const age = (sparks.age[slot] ?? 0) + elapsedSeconds * 1000;
       sparks.age[slot] = age;
       if (age >= life) {
         sparks.life[slot] = 0;

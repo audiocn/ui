@@ -473,12 +473,71 @@ const SOUNDS: Record<string, { seconds: number; render: Render }> = {
   },
 };
 
-const encodeWav = (buffer: AudioBuffer): Blob => {
-  const channels = buffer.numberOfChannels;
-  const frames = buffer.length;
+/** The longest a slice of demo audio work waits for an idle moment. */
+const IDLE_TIMEOUT_MS = 1000;
+/** Samples converted per slice of WAV encoding: well under 50 ms at 4x CPU. */
+const ENCODE_SLICE = 131_072;
+/** Placeholder tracks: silent, at a low rate so they cost almost nothing. */
+const PLACEHOLDER_RATE = 8000;
+
+// Demo audio is prepared in slices. Normally each slice waits for an idle
+// moment, so preparing never blocks the page; once someone acts on a demo
+// that isn't ready, `hurryDemoAudio` runs the remaining slices back to back.
+let hurried = false;
+let jobs = 0;
+const idleWaiters = new Set<() => void>();
+
+const nextSlice = (): Promise<void> =>
+  // An idle callback or a timer resumes the slice, so it needs its own promise.
+  // oxlint-disable-next-line promise/avoid-new
+  new Promise((resolve) => {
+    if (hurried || typeof requestIdleCallback !== "function") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    let handle = 0;
+    const resume = () => {
+      idleWaiters.delete(resume);
+      cancelIdleCallback(handle);
+      resolve();
+    };
+    handle = requestIdleCallback(resume, { timeout: IDLE_TIMEOUT_MS });
+    idleWaiters.add(resume);
+  });
+
+/**
+ * Runs pending demo audio work now instead of in idle time: someone is
+ * waiting for it. Stays in effect until the work in flight is done.
+ */
+export const hurryDemoAudio = () => {
+  hurried = true;
+  for (const resume of idleWaiters) {
+    resume();
+  }
+};
+
+const job = async <T>(work: () => Promise<T>): Promise<T> => {
+  jobs += 1;
+  try {
+    return await work();
+  } finally {
+    jobs -= 1;
+    if (jobs === 0) {
+      hurried = false;
+    }
+  }
+};
+
+const writeWavHeader = (
+  view: DataView,
+  {
+    channels,
+    frames,
+    sampleRate,
+  }: { channels: number; frames: number; sampleRate: number }
+) => {
   const bytesPerSample = BITS_PER_SAMPLE / 8;
   const dataSize = frames * channels * bytesPerSample;
-  const view = new DataView(new ArrayBuffer(44 + dataSize));
   const writeText = (offset: number, text: string) => {
     for (let index = 0; index < text.length; index += 1) {
       view.setUint8(offset + index, text.codePointAt(index) ?? 0);
@@ -491,23 +550,51 @@ const encodeWav = (buffer: AudioBuffer): Blob => {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, channels, true);
-  view.setUint32(24, buffer.sampleRate, true);
-  view.setUint32(28, buffer.sampleRate * channels * bytesPerSample, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * bytesPerSample, true);
   view.setUint16(32, channels * bytesPerSample, true);
   view.setUint16(34, BITS_PER_SAMPLE, true);
   writeText(36, "data");
   view.setUint32(40, dataSize, true);
-  const data = Array.from({ length: channels }, (_, channel) =>
-    buffer.getChannelData(channel)
-  );
-  let offset = 44;
-  for (let frame = 0; frame < frames; frame += 1) {
-    for (const channelData of data) {
-      const sample = Math.max(-1, Math.min(1, channelData[frame] ?? 0));
-      view.setInt16(offset, Math.round(sample * MAX_16_BIT), true);
-      offset += bytesPerSample;
-    }
+};
+
+const toSample = (value: number) => {
+  let clamped = value;
+  if (value > 1) {
+    clamped = 1;
+  } else if (value < -1) {
+    clamped = -1;
   }
+  return Math.round(clamped * MAX_16_BIT);
+};
+
+/** Converts mono samples to 16-bit, one slice at a time. */
+const encodeFrom = async (
+  data: Float32Array,
+  samples: Int16Array,
+  start: number
+): Promise<void> => {
+  if (start >= data.length) {
+    return;
+  }
+  await nextSlice();
+  const end = Math.min(data.length, start + ENCODE_SLICE);
+  for (let frame = start; frame < end; frame += 1) {
+    samples[frame] = toSample(data[frame] ?? 0);
+  }
+  await encodeFrom(data, samples, end);
+};
+
+const encodeWav = async (buffer: AudioBuffer): Promise<Blob> => {
+  // The demo recipes render mono.
+  const frames = buffer.length;
+  const view = new DataView(new ArrayBuffer(44 + frames * 2));
+  writeWavHeader(view, { channels: 1, frames, sampleRate: buffer.sampleRate });
+  // 16-bit samples written through a typed array instead of a DataView call
+  // per sample. Typed arrays use the platform's byte order, and every
+  // platform browsers run on is little-endian, as WAV requires.
+  const samples = new Int16Array(view.buffer, 44, frames);
+  await encodeFrom(buffer.getChannelData(0), samples, 0);
   return new Blob([view], { type: "audio/wav" });
 };
 
@@ -522,24 +609,70 @@ const renderBuffer = (
   if (cached) {
     return cached;
   }
-  const context = new OfflineAudioContext(
-    1,
-    Math.ceil(recipe.seconds * SAMPLE_RATE),
-    SAMPLE_RATE
-  );
-  recipe.render(context);
-  const rendering = context.startRendering();
+  const render = async () => {
+    await nextSlice();
+    const context = new OfflineAudioContext(
+      1,
+      Math.ceil(recipe.seconds * SAMPLE_RATE),
+      SAMPLE_RATE
+    );
+    recipe.render(context);
+    // Rendering itself runs off the main thread.
+    return await context.startRendering();
+  };
+  const rendering = job(render);
   renderCache.set(key, rendering);
   return rendering;
 };
 
-/** Renders a demo sound effect into an AudioBuffer. */
+const soundBuffers = new Map<string, AudioBuffer>();
+
+/**
+ * The AudioBuffer a demo sound plays from: silent until the sound is
+ * rendered, then filled in place. A soundboard that keeps its own list of
+ * sounds, or a pad pressed early, plays the real sound once it's ready
+ * without being handed a new buffer.
+ */
+const soundBufferFor = (id: string): AudioBuffer | null => {
+  const recipe = SOUNDS[id];
+  if (!recipe || typeof AudioBuffer !== "function") {
+    return null;
+  }
+  let buffer = soundBuffers.get(id);
+  if (!buffer) {
+    buffer = new AudioBuffer({
+      length: Math.ceil(recipe.seconds * SAMPLE_RATE),
+      sampleRate: SAMPLE_RATE,
+    });
+    soundBuffers.set(id, buffer);
+  }
+  return buffer;
+};
+
+const soundRenders = new Map<string, Promise<AudioBuffer>>();
+
+/** Renders a demo sound effect into its AudioBuffer. */
 export const renderDemoSound = (id: string): Promise<AudioBuffer> => {
   const recipe = SOUNDS[id];
   if (!recipe) {
     return Promise.reject(new Error(`Unknown demo sound: ${id}`));
   }
-  return renderBuffer(`sound:${id}`, recipe);
+  const cached = soundRenders.get(id);
+  if (cached) {
+    return cached;
+  }
+  const render = async () => {
+    const rendered = await renderBuffer(`sound:${id}`, recipe);
+    const buffer = soundBufferFor(id);
+    if (!buffer) {
+      return rendered;
+    }
+    buffer.copyToChannel(rendered.getChannelData(0), 0);
+    return buffer;
+  };
+  const rendering = render();
+  soundRenders.set(id, rendering);
+  return rendering;
 };
 
 /** Renders a demo track and returns an object URL for an audio element. */
@@ -554,9 +687,46 @@ export const renderDemoTrackUrl = (id: string): Promise<string> => {
   }
   const render = async () => {
     const buffer = await renderBuffer(`track:${id}`, recipe);
-    return URL.createObjectURL(encodeWav(buffer));
+    const wav = await encodeWav(buffer);
+    return URL.createObjectURL(wav);
   };
-  const url = render();
+  const url = job(render);
   urlCache.set(id, url);
   return url;
 };
+
+const placeholderUrls = new Map<string, string>();
+
+/**
+ * A silent stand-in for a demo track, as long as the real one, so a player
+ * shows its controls and duration while the track is prepared. Costs no
+ * synthesis: the samples are an empty buffer.
+ */
+export const placeholderTrackUrl = (id: string): string | null => {
+  const track = DEMO_TRACKS.find((item) => item.id === id);
+  if (!track || typeof URL.createObjectURL !== "function") {
+    return null;
+  }
+  let url = placeholderUrls.get(id);
+  if (!url) {
+    const frames = Math.ceil(track.duration * PLACEHOLDER_RATE);
+    const header = new DataView(new ArrayBuffer(44));
+    writeWavHeader(header, {
+      channels: 1,
+      frames,
+      sampleRate: PLACEHOLDER_RATE,
+    });
+    url = URL.createObjectURL(
+      new Blob([header, new ArrayBuffer(frames * 2)], { type: "audio/wav" })
+    );
+    placeholderUrls.set(id, url);
+  }
+  return url;
+};
+
+/**
+ * A demo sound's buffer before it is rendered: silent, so its pad is ready to
+ * press, and filled with the sound in place once it is.
+ */
+export const placeholderSound = (id: string): AudioBuffer | null =>
+  soundBufferFor(id);

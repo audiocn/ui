@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { mountPreviews } from "./previews";
+
 test("horizontal mixer tracks are visually centred in each strip", async ({
   page,
 }) => {
@@ -66,6 +68,7 @@ for (const width of [375, 1440]) {
         page,
       }) => {
         await page.goto(`/docs/components/${component}`);
+        await mountPreviews(page);
         const strip = page
           .locator('[data-slot="channel-strip"][data-orientation="vertical"]')
           .first();
@@ -112,6 +115,7 @@ for (const width of [375, 1440]) {
         page,
       }) => {
         await page.goto("/docs/components/channel-strip");
+        await mountPreviews(page);
         const strip = page
           .locator(
             `[data-slot="channel-strip"][data-orientation="${orientation}"]`
@@ -162,6 +166,7 @@ for (const width of [375, 1440]) {
 
     test("keeps equal space above and below its content", async ({ page }) => {
       await page.goto("/docs/components/channel-strip");
+      await mountPreviews(page);
       const strip = page.locator('[data-slot="channel-strip"]').first();
       await strip.scrollIntoViewIfNeeded();
       const spacing = await strip.evaluate((element) => {
@@ -188,6 +193,7 @@ for (const width of [375, 1440]) {
       page,
     }) => {
       await page.goto("/docs/components/channel-strip");
+      await mountPreviews(page);
       const notice = page.locator('[data-slot="channel-strip-notice"]').first();
       await notice.scrollIntoViewIfNeeded();
       const spacing = await notice.evaluate((element) => {

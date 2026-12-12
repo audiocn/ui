@@ -2,45 +2,94 @@
 
 // Adapted from @ncdai/brand-assets-menu (MIT). See THIRD_PARTY_NOTICES.md.
 import {
-  DownloadSimpleIcon,
-  FilePngIcon,
-  FileSvgIcon,
-  TextTIcon,
-} from "@phosphor-icons/react";
-import type { ReactElement } from "react";
-import { useRef } from "react";
+  createElement,
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import type { ComponentType, ReactElement } from "react";
 import { toast } from "sonner";
 
-import { BrandLogo } from "@/components/brand-logo";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
-import { logomarkSVG, logotypeSVG } from "@/lib/brand-assets.json";
+import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+
+type MenuContent = ComponentType;
+
+const importContent = async (): Promise<MenuContent | null> => {
+  try {
+    const content = await import("@/components/brand-assets-menu-content");
+    return content.default;
+  } catch {
+    // Offline, or a stale chunk after a deploy. The menu says so and closes.
+    return null;
+  }
+};
+
+// The items, icons and brand SVGs load when the menu is about to open, so
+// they never weigh on a page that nobody right-clicks. A failed load resolves
+// to null instead of throwing, so it can never take the page down.
+let contentRequest: Promise<MenuContent | null> | null = null;
+const loadContent = () => {
+  if (!contentRequest) {
+    contentRequest = importContent();
+  }
+  return contentRequest;
+};
+
+/** Forgets a failed load, so the next attempt fetches the chunk again. */
+const forgetFailedContent = () => {
+  contentRequest = null;
+};
+
+const preloadContent = async () => {
+  if (!(await loadContent())) {
+    forgetFailedContent();
+  }
+};
+
+const LoadedContent = ({ onUnavailable }: { onUnavailable: () => void }) => {
+  const Content = use(loadContent());
+  useEffect(() => {
+    if (!Content) {
+      onUnavailable();
+    }
+  }, [Content, onUnavailable]);
+  // The loaded module's component, not one created here.
+  return Content ? createElement(Content) : null;
+};
 
 export const BrandAssetsMenu = ({ children }: { children: ReactElement }) => {
   const touchMenuOpened = useRef(false);
-  const { copy } = useCopyToClipboard({
-    onCopyError: () =>
-      toast.error("Could not copy. Download the brand assets instead."),
-    onCopySuccess: () => toast.success("Copied as SVG"),
-  });
+  const [open, setOpen] = useState(false);
+  // "idle" until first opened; "failed" after the items could not load, so
+  // the content unmounts and the next open tries again.
+  const [content, setContent] = useState<"idle" | "shown" | "failed">("idle");
+  const onUnavailable = useCallback(() => {
+    setContent("failed");
+    setOpen(false);
+    toast.error("Could not open the brand menu. Try again in a moment.");
+  }, []);
 
   return (
     <ContextMenu
-      onOpenChange={(open, details) => {
-        if (open && details.event.type.startsWith("touch")) {
+      onOpenChange={(next, details) => {
+        setOpen(next);
+        if (next && content !== "shown") {
+          if (content === "failed") {
+            forgetFailedContent();
+          }
+          setContent("shown");
+        }
+        if (next && details.event.type.startsWith("touch")) {
           touchMenuOpened.current = true;
         }
       }}
+      open={open}
     >
       <ContextMenuTrigger
+        onFocus={preloadContent}
         onKeyDown={(event) => {
           if (
             event.key === "ContextMenu" ||
@@ -69,60 +118,15 @@ export const BrandAssetsMenu = ({ children }: { children: ReactElement }) => {
             touchMenuOpened.current = false;
           }
         }}
+        onPointerEnter={preloadContent}
+        onTouchStart={preloadContent}
         render={children}
       />
-      <ContextMenuContent aria-label="Brand assets" className="w-64">
-        <ContextMenuGroup>
-          <ContextMenuLabel>audiocn</ContextMenuLabel>
-          <ContextMenuItem onClick={async () => await copy(logomarkSVG)}>
-            <BrandLogo className="size-4" size={16} />
-            Copy logo as SVG
-          </ContextMenuItem>
-          <ContextMenuItem onClick={async () => await copy(logotypeSVG)}>
-            <TextTIcon />
-            Copy wordmark as SVG
-          </ContextMenuItem>
-        </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          <ContextMenuItem
-            render={
-              <a
-                aria-label="Download logo SVG"
-                download="audiocn-logo.svg"
-                href="/brand/logo.svg"
-              />
-            }
-          >
-            <FileSvgIcon />
-            Download logo SVG
-          </ContextMenuItem>
-          <ContextMenuItem
-            render={
-              <a
-                aria-label="Download logo PNG"
-                download="audiocn-logo.png"
-                href="/brand/logo.png"
-              />
-            }
-          >
-            <FilePngIcon />
-            Download logo PNG
-          </ContextMenuItem>
-          <ContextMenuItem
-            render={
-              <a
-                aria-label="Download brand assets"
-                download="audiocn-brand-assets.zip"
-                href="/brand/audiocn-brand-assets.zip"
-              />
-            }
-          >
-            <DownloadSimpleIcon />
-            Download brand assets
-          </ContextMenuItem>
-        </ContextMenuGroup>
-      </ContextMenuContent>
+      {content === "shown" ? (
+        <Suspense fallback={null}>
+          <LoadedContent onUnavailable={onUnavailable} />
+        </Suspense>
+      ) : null}
     </ContextMenu>
   );
 };

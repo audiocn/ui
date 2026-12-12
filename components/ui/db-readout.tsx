@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import type { ComponentProps, CSSProperties } from "react";
 
 import { useFrameSource } from "@/hooks/use-frame-source";
@@ -22,7 +22,10 @@ const noop = () => {
  * An interval that stops itself once `step` reports nothing left to do, and
  * that `wake` starts again: a readout whose source went quiet costs no timer.
  */
-const createTicker = (step: () => boolean, intervalMs: number) => {
+const createTicker = (
+  step: (early: boolean) => boolean,
+  intervalMs: number
+) => {
   let timer: ReturnType<typeof setInterval> | null = null;
   const stop = () => {
     if (timer !== null) {
@@ -32,8 +35,14 @@ const createTicker = (step: () => boolean, intervalMs: number) => {
   };
   const wake = () => {
     if (timer === null) {
+      // Paint the first frame now rather than an interval later, so a
+      // readout that wakes (or comes back into view) never shows a stale
+      // value first.
+      if (!step(true)) {
+        return;
+      }
       timer = setInterval(() => {
-        if (!step()) {
+        if (!step(false)) {
           stop();
         }
       }, intervalMs);
@@ -68,6 +77,8 @@ export interface DbReadoutProps extends Omit<
   zones?: MeterZone[];
   /** Replaces all formatting. */
   format?: (db: number) => string;
+  /** Stop reading `source` while the readout is offscreen. Default true. */
+  pauseWhenHidden?: boolean;
 }
 
 /** The level a readout shows from one frame. */
@@ -105,11 +116,28 @@ export const DbReadout = ({
   floorDb = DEFAULT_FLOOR_DB,
   zones = DEFAULT_ZONES,
   format,
+  pauseWhenHidden = true,
   className,
   style,
+  ref,
   ...props
 }: DbReadoutProps) => {
-  const elementRef = useRef<HTMLSpanElement>(null);
+  const elementRef = useRef<HTMLSpanElement | null>(null);
+  // The readout needs its own handle on the span, and so may the caller.
+  const setElementRef = useCallback(
+    (node: HTMLSpanElement | null) => {
+      elementRef.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref]
+  );
+  // False while the subscription is paused offscreen: the readout keeps its
+  // last value instead of falling to −∞ as if the source had gone quiet.
+  const activeRef = useRef(true);
   const peakRef = useRef(SILENCE_DB);
   const peakAtRef = useRef(0);
   const shownRef = useRef<string | null>(null);
@@ -136,24 +164,36 @@ export const DbReadout = ({
   const freshRef = useRef(false);
   const wakeRef = useRef<() => void>(noop);
 
-  useFrameSource(source, (frame) => {
-    const db = readChannel(frame, measure, channel);
-    const now = performance.now();
-    if (db >= peakRef.current || now - peakAtRef.current > holdMs) {
-      peakRef.current = db;
-      peakAtRef.current = now;
+  useFrameSource(
+    source,
+    (frame) => {
+      const db = readChannel(frame, measure, channel);
+      const now = performance.now();
+      if (db >= peakRef.current || now - peakAtRef.current > holdMs) {
+        peakRef.current = db;
+        peakAtRef.current = now;
+      }
+      freshRef.current = true;
+      wakeRef.current();
+    },
+    {
+      onActiveChange: (active) => {
+        activeRef.current = active;
+      },
+      pauseWhenHidden,
+      target: elementRef,
     }
-    freshRef.current = true;
-    wakeRef.current();
-  });
+  );
 
   // Reads the latest props on each tick, so an inline format or zones array
   // doesn't restart the timer (and freeze the readout) on every render.
   // Returns whether the ticker still has work: a quiet source whose readout
   // stopped changing lets it stop, and the next frame starts it again.
-  const tick = useEffectEvent((): boolean => {
+  // `early` is the paint on waking: it shows the newest level at once but
+  // leaves the interval's window open, so the regular tick still sees it.
+  const tick = useEffectEvent((early: boolean): boolean => {
     const element = elementRef.current;
-    if (!element) {
+    if (!(element && activeRef.current)) {
       return false;
     }
     const db = peakRef.current;
@@ -168,6 +208,9 @@ export const DbReadout = ({
       }
       element.dataset.zone = zoneForDb(db, zones);
       element.toggleAttribute("data-silent", db <= floorDb);
+    }
+    if (early) {
+      return true;
     }
     // Without a hold, a source that stops sending frames falls to −∞.
     if (holdMs === 0) {
@@ -184,7 +227,7 @@ export const DbReadout = ({
     }
     // The first tick always writes, whatever the span shows now.
     shownRef.current = null;
-    const ticker = createTicker(() => tick(), intervalMs);
+    const ticker = createTicker((early) => tick(early), intervalMs);
     wakeRef.current = ticker.wake;
     ticker.wake();
     return () => {
@@ -206,9 +249,9 @@ export const DbReadout = ({
       data-silent={initialDb <= floorDb ? "" : undefined}
       data-slot="db-readout"
       data-zone={zoneForDb(initialDb, zones)}
-      ref={elementRef}
       style={{ "--db-readout-width": `${widest}ch`, ...style } as CSSProperties}
       {...props}
+      ref={setElementRef}
     >
       {render(initialDb)}
     </span>
