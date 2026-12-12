@@ -3,7 +3,7 @@
 //! Spectrum → frequency bands, and ring-buffer resampling. Buffers are `f32`
 //! slices (TS `Float32Array`); functions write into `out` like the TS.
 
-use crate::audio::decibels::clamp64;
+use crate::audio::decibels::{clamp64, js_max};
 
 /// `AnalyserNode.minDecibels` default.
 pub const SPECTRUM_MIN_DB: f32 = -100.0;
@@ -49,17 +49,23 @@ pub fn bands_from_spectrum(
 ) {
     let min_db = options.min_db as f64;
     let max_db = options.max_db as f64;
-    let bin_count = spectrum_db.len() as i64;
-    let hz_per_bin = sample_rate as f64 / 2.0 / bin_count as f64;
+    let bin_count = spectrum_db.len() as f64;
+    let hz_per_bin = sample_rate as f64 / 2.0 / bin_count;
     let band_count = out.len().min(edges.len().saturating_sub(1));
     let edge = |index: usize| edges.get(index).copied().unwrap_or(0.0) as f64;
 
     for (band, slot) in out.iter_mut().enumerate().take(band_count) {
-        let low = (edge(band) / hz_per_bin).floor() as i64;
-        let high = (low + 1).max((edge(band + 1) / hz_per_bin).ceil() as i64);
+        let low = (edge(band) / hz_per_bin).floor();
+        let high = js_max(low + 1.0, (edge(band + 1) / hz_per_bin).ceil());
         // clamp(low, 0, binCount - 1), clamp(high, first + 1, binCount), JS-style.
-        let first = (bin_count - 1).min(low.max(0));
-        let last = bin_count.min(high.max(first + 1));
+        let first = clamp64(low, 0.0, bin_count - 1.0);
+        let last = clamp64(high, first + 1.0, bin_count);
+        if first.is_nan() || last.is_nan() {
+            *slot = f32::NAN;
+            continue;
+        }
+        let first = first as i64;
+        let last = last as i64;
         let mut power = 0.0f64;
         for bin in first..last {
             let db = if bin >= 0 {
@@ -181,5 +187,40 @@ mod tests {
         let mut out = [1.0f32, 1.0];
         resample_levels(&[], 0, 0, &mut out);
         assert_eq!(out, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn handles_non_positive_sample_rate_like_ts() {
+        let mut spectrum = vec![-100.0f32; 64];
+        spectrum[0] = -30.0; // bin 0 -> 1.0
+        spectrum[63] = -65.0; // last bin -> 0.5
+        let edges = log_band_edges(2, 40.0, 16_000.0);
+
+        // sampleRate == 0: positive edges / 0 = +Infinity -> clamps to last bin (bin 63).
+        let mut out_zero = [0.0f32; 2];
+        bands_from_spectrum(&spectrum, 0.0, &edges, &mut out_zero, Default::default());
+        assert!(close(out_zero[0], 0.5, 4) && close(out_zero[1], 0.5, 4));
+
+        // sampleRate < 0: negative bin indices clamp to bin 0.
+        let mut out_neg = [0.0f32; 2];
+        bands_from_spectrum(
+            &spectrum,
+            -48_000.0,
+            &edges,
+            &mut out_neg,
+            Default::default(),
+        );
+        assert!(close(out_neg[0], 1.0, 4) && close(out_neg[1], 1.0, 4));
+
+        // sampleRate == 0 with a 0 Hz edge: 0 / 0 = NaN -> NaN output like JS.
+        let mut out_nan = [0.0f32; 1];
+        bands_from_spectrum(
+            &spectrum,
+            0.0,
+            &[0.0, 100.0],
+            &mut out_nan,
+            Default::default(),
+        );
+        assert!(out_nan[0].is_nan());
     }
 }

@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, ElementId, Entity, FocusHandle,
-    FontWeight, InteractiveElement, IntoElement, ParentElement, Refineable, RenderOnce,
-    StatefulInteractiveElement, StyleRefinement, Styled, Task, WeakEntity, Window, div,
+    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Refineable,
+    RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Task, WeakEntity, Window, div,
     prelude::FluentBuilder, px,
 };
 
@@ -418,6 +418,7 @@ impl RenderOnce for ClipIndicator {
 
         let hover = state.clone();
         let click = state.clone();
+        let keys = state.clone();
         el.on_hover(move |&hovered, window, cx| {
             hover.update(cx, |s, _| {
                 let target = if hovered { 1.0 } else { 0.0 };
@@ -428,6 +429,15 @@ impl RenderOnce for ClipIndicator {
         })
         .on_click(move |_, window, cx| {
             fire(reset(&click, cx), window, cx);
+        })
+        .on_key_down(move |e: &KeyDownEvent, window, cx| {
+            if matches!(e.keystroke.key.as_str(), "enter" | "space")
+                && !e.keystroke.modifiers.modified()
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+                fire(reset(&keys, cx), window, cx);
+            }
         })
     }
 }
@@ -469,5 +479,80 @@ mod tests {
         assert!(hold.clipping());
         hold.update(610.0);
         assert!(!hold.clipping());
+    }
+
+    #[gpui::test]
+    fn resets_on_enter_and_space(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, KeyDownEvent, Render};
+        use std::cell::{Cell, RefCell};
+
+        struct Host {
+            actions: ClipIndicatorActions,
+            events: Rc<RefCell<Vec<bool>>>,
+            parent_keys: Rc<Cell<usize>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let events = self.events.clone();
+                let parent_keys = self.parent_keys.clone();
+                div()
+                    .on_key_down(move |_: &KeyDownEvent, _, _| {
+                        parent_keys.set(parent_keys.get() + 1);
+                    })
+                    .child(
+                        ClipIndicator::new("clip")
+                            .hold_ms(f64::INFINITY)
+                            .actions(self.actions.clone())
+                            .on_clipping_change(move |clipping, _, _| {
+                                events.borrow_mut().push(clipping);
+                            }),
+                    )
+            }
+        }
+
+        let actions = ClipIndicatorActions::new();
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let parent_keys = Rc::new(Cell::new(0));
+        let (a, ev, pk) = (actions.clone(), events.clone(), parent_keys.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            actions: a,
+            events: ev,
+            parent_keys: pk,
+        });
+        vcx.run_until_parked();
+
+        // Focus ClipIndicator via Tab.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+
+        // Trigger clip, then reset via Enter.
+        vcx.update(|window, cx| actions.report(0.0, window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(
+            *events.borrow(),
+            vec![true, false],
+            "Enter should reset ClipIndicator"
+        );
+
+        // Trigger clip again, then reset via Space.
+        vcx.update(|window, cx| actions.report(0.0, window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("space");
+        assert_eq!(
+            *events.borrow(),
+            vec![true, false, true, false],
+            "Space should reset ClipIndicator"
+        );
+        assert_eq!(
+            parent_keys.get(),
+            0,
+            "Enter/Space on ClipIndicator should stop propagation"
+        );
     }
 }

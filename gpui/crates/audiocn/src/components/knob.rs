@@ -1459,6 +1459,8 @@ struct KnobState {
     model: KnobModel,
     /// A typed value is being entered in KnobValue.
     editing: bool,
+    /// Whether this knob currently renders an editable `KnobValue` part.
+    editable_value: bool,
     draft: ValueDraft,
     /// `doneRef`: the editor already finished (Enter/Escape, then blur).
     done: bool,
@@ -1474,7 +1476,7 @@ impl KnobState {
         let Some(shared) = self.shared.clone() else {
             return;
         };
-        if shared.settings.disabled {
+        if shared.settings.disabled || !self.editable_value {
             return;
         }
         self.editing = true;
@@ -1657,9 +1659,10 @@ impl RenderOnce for Knob {
             KnobState {
                 model: KnobModel::new(&init_settings, default_value),
                 editing: false,
+                editable_value: false,
                 draft: ValueDraft::default(),
                 done: false,
-                focus: cx.focus_handle(),
+                focus: cx.focus_handle().tab_stop(true),
                 input_focus,
                 dial_bounds: Rc::new(Cell::new(None)),
                 shared: None,
@@ -1678,11 +1681,18 @@ impl RenderOnce for Knob {
             sound,
             player: self.click_player,
         });
+        let editable_value = children
+            .iter()
+            .any(|part| matches!(part, KnobPart::Value(v) if v.editable));
         let controlled = self.value;
         let (value, editing, draft, dragging) = state.update(cx, |s, _| {
             let value = controlled.unwrap_or(s.model.uncontrolled);
             // `useLatest(value)`.
             s.model.latest = value;
+            s.editable_value = editable_value;
+            if !editable_value {
+                s.editing = false;
+            }
             s.shared = Some(shared.clone());
             (value, s.editing, s.draft.clone(), s.model.drag.is_some())
         });
@@ -2062,9 +2072,9 @@ fn render_value_input(
         .child(text(&draft.text[end..]));
     el.style().refine(&part.style);
     el.on_key_down(move |e: &KeyDownEvent, window, cx| {
-        cx.stop_propagation();
         let key = e.keystroke.key.as_str();
         if key == "enter" || key == "escape" {
+            cx.stop_propagation();
             let apply = key == "enter";
             let Some(shared) = state.read(cx).shared.clone() else {
                 return;
@@ -2077,11 +2087,16 @@ fn render_value_input(
             run_effects(&shared, effects, window, cx);
             return;
         }
-        state.update(cx, |s, cx| {
-            if s.draft.key(&e.keystroke) {
+        let handled = state.update(cx, |s, cx| {
+            let handled = s.draft.key(&e.keystroke);
+            if handled {
                 cx.notify();
             }
+            handled
         });
+        if handled {
+            cx.stop_propagation();
+        }
     })
     .into_any_element()
 }
@@ -3745,5 +3760,125 @@ mod tests {
         draft.insert("7");
         draft.insert("2");
         assert_eq!(draft.text, "72");
+    }
+
+    #[gpui::test]
+    fn enter_without_editable_value_keeps_dial_focused(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            include_non_editable: bool,
+            changes: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let mut knob = Knob::new("k")
+                    .default_value(50.0)
+                    .step(1.0)
+                    .on_value_change(move |v, _, _, _| changes.borrow_mut().push(v))
+                    .child(KnobDial::new());
+                if self.include_non_editable {
+                    knob = knob.child(KnobValue::new().editable(false));
+                }
+                div().w(px(120.0)).child(knob)
+            }
+        }
+
+        for include_non_editable in [true, false] {
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let ch = changes.clone();
+            let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+                include_non_editable,
+                changes: ch,
+            });
+            vcx.run_until_parked();
+
+            // Click the dial center (default knob size 48x48 centered in 120px width -> x=60, y=24).
+            vcx.simulate_click(point(px(60.0), px(24.0)), Modifiers::none());
+            vcx.run_until_parked();
+
+            // Pressing Enter must not steal focus to a phantom editor; ArrowUp must still step.
+            vcx.simulate_keystrokes("enter");
+            vcx.simulate_keystrokes("up");
+            assert_eq!(
+                *changes.borrow(),
+                vec![51.0],
+                "include_non_editable={include_non_editable}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn knob_is_reachable_by_tab_and_inline_input_does_not_trap_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+        use std::cell::RefCell;
+
+        struct Host {
+            after_focus: FocusHandle,
+            changes: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                div()
+                    .on_key_down(|e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "tab" {
+                            if e.keystroke.modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                        }
+                    })
+                    .child(
+                        Knob::new("k")
+                            .default_value(50.0)
+                            .step(1.0)
+                            .on_value_change(move |v, _, _, _| changes.borrow_mut().push(v))
+                            .child(KnobDial::new())
+                            .child(KnobValue::new()),
+                    )
+                    .child(div().id("after").track_focus(&self.after_focus).h(px(20.0)))
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let ch = changes.clone();
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            after_focus: cx.focus_handle().tab_stop(true),
+            changes: ch,
+        });
+        vcx.run_until_parked();
+
+        // Tab must land on the Knob dial (not skip straight to `after`).
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        let after = view.read_with(vcx, |h, _| h.after_focus.clone());
+        assert!(
+            !vcx.update(|window, _| after.is_focused(window)),
+            "Tab skipped Knob dial"
+        );
+        vcx.simulate_keystrokes("up");
+        assert_eq!(*changes.borrow(), vec![51.0]);
+
+        // Open inline editor with Enter, then Tab must propagate out to `after`.
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("tab");
+        assert!(
+            vcx.update(|window, _| after.is_focused(window)),
+            "KnobValueInput trapped Tab"
+        );
     }
 }

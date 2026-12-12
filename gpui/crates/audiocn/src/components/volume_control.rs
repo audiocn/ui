@@ -158,9 +158,8 @@ impl VolumeCtx {
             if next > 0.0 {
                 s.last_audible = next;
             }
-            // Mirrors the latest value so a following toggle or commit sees it.
-            s.volume = next;
             if !controlled {
+                s.volume = next;
                 cx.notify();
             }
         });
@@ -172,8 +171,8 @@ impl VolumeCtx {
     fn set_muted(&self, next: bool, window: &mut Window, cx: &mut App) {
         let controlled = self.muted_controlled;
         self.state.update(cx, |s, cx| {
-            s.muted = next;
             if !controlled {
+                s.muted = next;
                 cx.notify();
             }
         });
@@ -722,9 +721,13 @@ impl RenderOnce for VolumeControlSlider {
                 }
             })
             .when(!ctx.disabled, |el| {
+                let release_hit = press.clone();
                 el.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                     press.start_drag(0.0, window, cx);
                     press.drag_to(e.position, window, cx);
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    release_hit.end_drag(window, cx);
                 })
             });
 
@@ -750,6 +753,7 @@ impl RenderOnce for VolumeControlSlider {
         } else {
             let hover = ctx.state.clone();
             let down = ctx.clone();
+            let up = ctx.clone();
             let keys = ctx.clone();
             thumb_el
                 .track_focus(&focus)
@@ -772,6 +776,9 @@ impl RenderOnce for VolumeControlSlider {
                         }
                     });
                     down.start_drag(offset, window, cx);
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    up.end_drag(window, cx);
                 })
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
                     if keys.handle_key(e, window, cx) {
@@ -945,5 +952,156 @@ mod tests {
         assert_eq!(snap(0.62, 0.05), 0.6);
         assert_eq!(snap(0.63, 0.05), 0.65);
         assert_eq!(snap(1.2, 0.05), 1.0);
+    }
+
+    #[gpui::test]
+    fn controlled_rejected_edits_do_not_corrupt_state(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+            mutes: Rc<RefCell<Vec<bool>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                let mutes = self.mutes.clone();
+                VolumeControl::new("vol")
+                    .value(0.5)
+                    .muted(false)
+                    .curve(VolumeCurve::Linear)
+                    .step(0.1)
+                    .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                    .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                    .on_muted_change(move |m, _, _| mutes.borrow_mut().push(m))
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let mutes = Rc::new(RefCell::new(Vec::new()));
+        let (c, cm, m) = (changes.clone(), commits.clone(), mutes.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            changes: c,
+            commits: cm,
+            mutes: m,
+        });
+        vcx.run_until_parked();
+
+        // Tab once -> mute button. Press space twice while parent rejects mute.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("space");
+        vcx.simulate_keystrokes("space");
+        assert_eq!(*mutes.borrow(), vec![true, true]);
+
+        // Tab again -> slider thumb. Press right twice while parent rejects value change.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("right");
+        vcx.simulate_keystrokes("right");
+        let ch = changes.borrow();
+        assert_eq!(ch.len(), 2);
+        assert!(
+            (ch[0] - 0.6).abs() < 1e-5 && (ch[1] - 0.6).abs() < 1e-5,
+            "{ch:?}"
+        );
+        let cm = commits.borrow();
+        assert_eq!(cm.len(), 2);
+        assert!(
+            (cm[0] - 0.5).abs() < 1e-5 && (cm[1] - 0.5).abs() < 1e-5,
+            "{cm:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn fast_click_on_track_commits_and_does_not_stick_drag(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, InputEvent, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                div().w(px(220.0)).p(px(10.0)).child(
+                    VolumeControl::new("vol")
+                        .default_value(0.0)
+                        .curve(VolumeCurve::Linear)
+                        .step(0.05)
+                        .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                        .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                        .child(VolumeControlSlider::new()),
+                )
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let (ch, cm) = (changes.clone(), commits.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            changes: ch,
+            commits: cm,
+        });
+        vcx.run_until_parked();
+
+        // Fast click near the center of the slider track (same-frame down + up).
+        let pos = point(px(110.0), px(17.0));
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            commits.borrow().len(),
+            1,
+            "fast click must commit; changes={:?} commits={:?}",
+            changes.borrow(),
+            commits.borrow()
+        );
+        let before = changes.borrow().len();
+        vcx.simulate_mouse_move(
+            point(px(180.0), px(17.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(changes.borrow().len(), before, "drag should not be stuck");
     }
 }

@@ -25,3 +25,6 @@ symphonia = { version = "0.5.5", optional = true, default-features = false, feat
 default = []
 # Native audio I/O (microphone, devices, playback, analyser). Not available on wasm.
 device = ["dep:cpal", "dep:rustfft", "dep:symphonia"]
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

@@ -196,8 +196,12 @@ struct SoundPadGridState {
     focus: FocusHandle,
     pads: Rc<RefCell<HashMap<String, PadHandlers>>>,
     held: Rc<RefCell<HashSet<String>>>,
+    /// Focus saved when a global hotkey borrows the grid's focus to receive KeyUp.
+    restore_focus: Rc<RefCell<Option<Option<FocusHandle>>>>,
     width: Rc<Cell<Option<Pixels>>>,
     intercept: Option<Subscription>,
+    _window_active: Option<Subscription>,
+    _focus_out: Option<Subscription>,
 }
 
 /// Presses the pad for `key`, if any (`handleDown`). Returns whether it did.
@@ -213,12 +217,44 @@ fn handle_down(
         return false;
     }
     let key = key.to_lowercase();
+    if held.borrow().contains(&key) {
+        return false;
+    }
     let Some(pad) = pads.borrow().get(&key).cloned() else {
         return false;
     };
     held.borrow_mut().insert(key);
     (pad.press)(window, cx);
     true
+}
+
+/// Releases every currently held pad (`releaseHeld`).
+fn release_all(
+    pads: &RefCell<HashMap<String, PadHandlers>>,
+    held: &RefCell<HashSet<String>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let keys: Vec<String> = held.borrow_mut().drain().collect();
+    for key in keys {
+        let pad = pads.borrow().get(&key).cloned();
+        if let Some(pad) = pad {
+            (pad.release)(window, cx);
+        }
+    }
+}
+
+fn restore_previous_focus(
+    restore_focus: &RefCell<Option<Option<FocusHandle>>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(previous) = restore_focus.borrow_mut().take() {
+        match previous {
+            Some(handle) => window.focus(&handle, cx),
+            None => window.blur(cx),
+        }
+    }
 }
 
 /// Releases the pad held with `key` (`handleUp`).
@@ -320,20 +356,42 @@ impl RenderOnce for SoundPadGrid {
         let state = window.use_keyed_state(
             self.id.clone(),
             cx,
-            |_, cx: &mut Context<SoundPadGridState>| SoundPadGridState {
-                focus: cx.focus_handle(),
-                pads: Rc::new(RefCell::new(HashMap::new())),
-                held: Rc::new(RefCell::new(HashSet::new())),
-                width: Rc::new(Cell::new(None)),
-                intercept: None,
+            |window, cx: &mut Context<SoundPadGridState>| {
+                let focus = cx.focus_handle();
+                let pads = Rc::new(RefCell::new(HashMap::new()));
+                let held = Rc::new(RefCell::new(HashSet::new()));
+                let restore_focus = Rc::new(RefCell::new(None));
+                let window_active = cx.observe_window_activation(window, |s, window, cx| {
+                    if !window.is_window_active() {
+                        release_all(&s.pads, &s.held, window, cx);
+                        *s.restore_focus.borrow_mut() = None;
+                    }
+                });
+                let focus_out = cx.on_focus_out(&focus, window, |s, _event, window, cx| {
+                    if !s.held.borrow().is_empty() {
+                        release_all(&s.pads, &s.held, window, cx);
+                        *s.restore_focus.borrow_mut() = None;
+                    }
+                });
+                SoundPadGridState {
+                    focus,
+                    pads,
+                    held,
+                    restore_focus,
+                    width: Rc::new(Cell::new(None)),
+                    intercept: None,
+                    _window_active: Some(window_active),
+                    _focus_out: Some(focus_out),
+                }
             },
         );
-        let (focus, pads, held, width_cell) = {
+        let (focus, pads, held, restore_focus, width_cell) = {
             let s = state.read(cx);
             (
                 s.focus.clone(),
                 s.pads.clone(),
                 s.held.clone(),
+                s.restore_focus.clone(),
                 s.width.clone(),
             )
         };
@@ -351,9 +409,17 @@ impl RenderOnce for SoundPadGrid {
         let global = hotkeys && scope == HotkeyScope::Global;
         state.update(cx, |s, cx| {
             if !global {
-                s.intercept = None;
+                if s.intercept.take().is_some() {
+                    release_all(&s.pads, &s.held, window, cx);
+                    restore_previous_focus(&s.restore_focus, window, cx);
+                }
             } else if s.intercept.is_none() {
-                let (pads, held, focus) = (s.pads.clone(), s.held.clone(), s.focus.clone());
+                let (pads, held, focus, restore_focus) = (
+                    s.pads.clone(),
+                    s.held.clone(),
+                    s.focus.clone(),
+                    s.restore_focus.clone(),
+                );
                 s.intercept = Some(cx.intercept_keystrokes(move |event, window, cx| {
                     let keystroke = &event.keystroke;
                     let modifiers = keystroke.modifiers;
@@ -367,8 +433,12 @@ impl RenderOnce for SoundPadGrid {
                         return;
                     }
                     if handle_down(&pads, &held, &keystroke.key, false, window, cx) {
-                        // Without a window-wide key-up, a hotkey press is a tap.
-                        handle_up(&pads, &held, &keystroke.key, window, cx);
+                        // Borrow grid focus so the real KeyUpEvent lands on the grid's
+                        // on_key_up listener (restored once all held keys release).
+                        if restore_focus.borrow().is_none() {
+                            *restore_focus.borrow_mut() = Some(window.focused(cx));
+                        }
+                        window.focus(&focus, cx);
                         cx.stop_propagation();
                     }
                 }));
@@ -385,6 +455,7 @@ impl RenderOnce for SoundPadGrid {
         let release_gone = {
             let pads = pads.clone();
             let held = held.clone();
+            let restore_focus = restore_focus.clone();
             canvas(
                 move |bounds, window, cx| {
                     if width_cell.get() != Some(bounds.size.width) {
@@ -397,11 +468,18 @@ impl RenderOnce for SoundPadGrid {
                         .filter(|key| !pads.borrow().contains_key(*key))
                         .cloned()
                         .collect();
+                    let had_gone = !gone.is_empty();
                     for key in gone {
                         held.borrow_mut().remove(&key);
                         if let Some(pad) = previous.get(&key).cloned() {
                             window.defer(cx, move |window, cx| (pad.release)(window, cx));
                         }
+                    }
+                    if had_gone && held.borrow().is_empty() {
+                        let restore_focus = restore_focus.clone();
+                        window.defer(cx, move |window, cx| {
+                            restore_previous_focus(&restore_focus, window, cx);
+                        });
                     }
                 },
                 |_, _, _, _| {},
@@ -413,7 +491,7 @@ impl RenderOnce for SoundPadGrid {
         };
 
         let (down_pads, down_held) = (pads.clone(), held.clone());
-        let (up_pads, up_held) = (pads, held);
+        let (up_pads, up_held, up_restore) = (pads, held, restore_focus);
         let mut el = div()
             .id(self.id)
             .relative()
@@ -472,6 +550,9 @@ impl RenderOnce for SoundPadGrid {
             .on_key_up(move |event: &KeyUpEvent, window, cx| {
                 if hotkeys {
                     handle_up(&up_pads, &up_held, &event.keystroke.key, window, cx);
+                    if up_held.borrow().is_empty() {
+                        restore_previous_focus(&up_restore, window, cx);
+                    }
                 }
             });
         el.style().refine(&self.style);
@@ -1404,5 +1485,84 @@ mod tests {
             (r - 43.0).abs() <= 1.0 && (g - 54.0).abs() <= 1.0 && (b - 67.0).abs() <= 1.0,
             "rgb {r} {g} {b}"
         );
+    }
+
+    #[gpui::test]
+    fn global_hold_hotkey_stays_held_until_key_up(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Keystroke, Render};
+
+        struct Host {
+            other_focus: FocusHandle,
+            triggers: Rc<Cell<usize>>,
+            stops: Rc<Cell<usize>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let triggers = self.triggers.clone();
+                let stops = self.stops.clone();
+                div()
+                    .child(div().id("other").track_focus(&self.other_focus).h(px(20.0)))
+                    .child(
+                        SoundPadGrid::new("grid")
+                            .hotkeys(true)
+                            .hotkey_scope(HotkeyScope::Global)
+                            .child(
+                                SoundPad::new("pad-a")
+                                    .hotkey("a")
+                                    .mode(SoundPadMode::Hold)
+                                    .on_trigger(move |_, _| triggers.set(triggers.get() + 1))
+                                    .on_stop(move |_, _| stops.set(stops.get() + 1))
+                                    .child(SoundPadLabel::new().child("Airhorn")),
+                            ),
+                    )
+            }
+        }
+
+        let triggers = Rc::new(Cell::new(0));
+        let stops = Rc::new(Cell::new(0));
+        let (tr, st) = (triggers.clone(), stops.clone());
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            other_focus: cx.focus_handle().tab_stop(true),
+            triggers: tr,
+            stops: st,
+        });
+        vcx.run_until_parked();
+
+        // Focus sits outside SoundPadGrid.
+        let other = view.read_with(vcx, |h, _| h.other_focus.clone());
+        vcx.update(|window, cx| window.focus(&other, cx));
+        vcx.run_until_parked();
+
+        let key_a = Keystroke::parse("a").unwrap();
+        vcx.simulate_event(KeyDownEvent {
+            keystroke: key_a.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.run_until_parked();
+        assert_eq!(triggers.get(), 1, "global hotkey should trigger pad");
+        assert_eq!(stops.get(), 0, "hold pad must stay held on keydown");
+
+        // OS key repeat must not re-trigger.
+        vcx.simulate_event(KeyDownEvent {
+            keystroke: key_a.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        vcx.run_until_parked();
+        assert_eq!(triggers.get(), 1, "repeat keydown must not re-trigger");
+        assert_eq!(stops.get(), 0, "repeat keydown must not stop");
+
+        // Real key up releases the held pad and restores focus.
+        vcx.simulate_event(KeyUpEvent { keystroke: key_a });
+        vcx.run_until_parked();
+        assert_eq!(stops.get(), 1, "key up should stop the hold pad");
+        let restored = vcx.update(|window, _| other.is_focused(window));
+        assert!(restored, "previous focus should be restored after key up");
     }
 }
