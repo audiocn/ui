@@ -940,4 +940,74 @@ mod tests {
         assert_eq!(d.kind, AudioDeviceKind::AudioInput);
         assert_eq!(d.description.as_deref(), Some("In use by another app"));
     }
+
+    #[gpui::test]
+    fn allow_access_button_is_reachable_and_activatable_by_keyboard(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Render};
+        use std::cell::Cell;
+
+        struct Host {
+            requests: Rc<Cell<usize>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let requests = self.requests.clone();
+                div().w(px(260.0)).p(px(10.0)).child(
+                    AudioDeviceSelect::new("mic", [])
+                        .permission(AudioPermission::Prompt)
+                        .allow_none(true)
+                        .on_request_permission(move |_, _| {
+                            requests.set(requests.get() + 1);
+                        }),
+                )
+            }
+        }
+
+        let requests = Rc::new(Cell::new(0));
+        let req = requests.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host { requests: req });
+        vcx.run_until_parked();
+
+        // Focus trigger via Tab, open popup with Enter.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        // Tab inside the open popup must reach the "Allow access" button without closing.
+        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
+
+        // Enter (KeyDown + KeyUp) on "Allow access" must invoke on_request_permission.
+        let enter = Keystroke::parse("enter").unwrap();
+        vcx.simulate_event(KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(KeyUpEvent { keystroke: enter });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            requests.get(),
+            1,
+            "Allow access button should be reachable via Tab and activated by Enter"
+        );
+
+        // Space also activates "Allow access", and Tabbing past it closes the popup cleanly.
+        let space = Keystroke::parse("space").unwrap();
+        vcx.simulate_event(KeyDownEvent {
+            keystroke: space.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(KeyUpEvent { keystroke: space });
+        vcx.run_until_parked();
+        assert_eq!(requests.get(), 2, "Space should also activate Allow access");
+    }
 }

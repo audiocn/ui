@@ -488,6 +488,7 @@ fn select_popup(
         .overflow_y_scroll()
         .track_scroll(&scroll);
 
+    let has_custom = rows.iter().any(|r| matches!(r, Row::Custom(_)));
     let item_rows: Vec<usize> = rows
         .iter()
         .enumerate()
@@ -631,6 +632,30 @@ fn select_popup(
     let values: Vec<SharedString> = items.iter().map(|(v, _)| v.clone()).collect();
     let key_commit = commit;
     let surface = surface.on_key_down(move |e: &KeyDownEvent, window, cx| {
+        let content_focus = nav.state.read(cx).content_focus.clone();
+        let list_focused = content_focus.is_focused(window);
+        if e.keystroke.key.as_str() == "tab" {
+            if has_custom {
+                let before = window.focused(cx);
+                if e.keystroke.modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                let moved_inside =
+                    content_focus.contains_focused(window, cx) && window.focused(cx) != before;
+                if moved_inside {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+            nav.set_open(false, window, cx);
+            return;
+        }
+        // Leave Enter/Space/arrows to interactive custom children (e.g. "Allow access").
+        if !list_focused {
+            return;
+        }
         let n = enabled.len();
         if n == 0 {
             return;
@@ -659,10 +684,6 @@ fn select_popup(
                 if let Some(i) = current {
                     key_commit(values[i].clone(), window, cx);
                 }
-                return;
-            }
-            "tab" => {
-                nav.set_open(false, window, cx);
                 return;
             }
             _ => return,

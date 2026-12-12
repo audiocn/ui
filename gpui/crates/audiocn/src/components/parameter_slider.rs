@@ -852,10 +852,10 @@ impl RenderOnce for ParameterSliderInput {
             .when(!ctx.disabled, |el| {
                 el.track_focus(&focus)
                     .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                        cx.stop_propagation();
                         let ks = &e.keystroke;
                         match ks.key.as_str() {
                             "enter" => {
+                                cx.stop_propagation();
                                 let text = keys.state.update(cx, |s, cx| {
                                     s.draft_dirty = false;
                                     cx.notify();
@@ -875,6 +875,7 @@ impl RenderOnce for ParameterSliderInput {
                                 });
                             }
                             "up" | "down" => {
+                                cx.stop_propagation();
                                 let by = if ks.modifiers.shift {
                                     decimal(keys.large_step)
                                 } else if ks.modifiers.alt {
@@ -897,7 +898,7 @@ impl RenderOnce for ParameterSliderInput {
                                 });
                             }
                             _ => {
-                                keys.state.update(cx, |s, cx| {
+                                let handled = keys.state.update(cx, |s, cx| {
                                     if let Some(d) = &mut s.draft {
                                         let before = d.text.clone();
                                         if d.handle_key(ks, cx) {
@@ -905,9 +906,14 @@ impl RenderOnce for ParameterSliderInput {
                                                 s.draft_dirty = true;
                                             }
                                             cx.notify();
+                                            return true;
                                         }
                                     }
+                                    false
                                 });
+                                if handled {
+                                    cx.stop_propagation();
+                                }
                             }
                         }
                     })
@@ -1700,6 +1706,53 @@ mod tests {
             changes.borrow().len(),
             after_unit,
             "unit scrub must not stick"
+        );
+    }
+
+    #[gpui::test]
+    fn parameter_slider_input_does_not_trap_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+
+        struct Host {
+            after_focus: FocusHandle,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div()
+                    .on_key_down(|e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "tab" {
+                            window.focus_next(cx);
+                        }
+                    })
+                    .child(
+                        ParameterSlider::new("ps")
+                            .min(0.0)
+                            .max(100.0)
+                            .default_value(50.0)
+                            .child(ParameterSliderHeader::new().child(ParameterSliderInput::new())),
+                    )
+                    .child(div().id("after").track_focus(&self.after_focus).h(px(20.0)))
+            }
+        }
+
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            after_focus: cx.focus_handle().tab_stop(true),
+        });
+        vcx.run_until_parked();
+
+        // Focus ParameterSliderInput, then press Tab to reach `after`.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("tab");
+        let after = view.read_with(vcx, |h, _| h.after_focus.clone());
+        assert!(
+            vcx.update(|window, _| after.is_focused(window)),
+            "ParameterSliderInput trapped Tab"
         );
     }
 }

@@ -532,7 +532,7 @@ impl RenderOnce for PanControl {
             model: PanModel::new(default_value),
             hovered: false,
             ring: Transition::new(0.0),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             control: Rc::new(Cell::new(None)),
             thumb_size: thumb,
             shared: None,
@@ -980,5 +980,44 @@ mod tests {
             1,
             "commits: {recorded:?}"
         );
+    }
+
+    #[gpui::test]
+    fn pan_control_is_reachable_by_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                div()
+                    .w(px(200.0))
+                    .child(PanControl::new("disabled").disabled(true))
+                    .child(
+                        PanControl::new("pan")
+                            .default_value(0.0)
+                            .step(0.05)
+                            .on_value_change(move |v, _, _| changes.borrow_mut().push(v)),
+                    )
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let ch = changes.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host { changes: ch });
+        vcx.run_until_parked();
+
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("right");
+        assert_eq!(*changes.borrow(), vec![0.05], "Tab must reach PanControl");
     }
 }

@@ -1766,9 +1766,9 @@ impl RenderOnce for FaderValue {
                     )])
                 })
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                    cx.stop_propagation();
                     match e.keystroke.key.as_str() {
                         "enter" | "escape" => {
+                            cx.stop_propagation();
                             let apply = e.keystroke.key == "enter";
                             let draft = keys.state.update(cx, |s, cx| {
                                 s.editing = false;
@@ -1782,11 +1782,16 @@ impl RenderOnce for FaderValue {
                             }
                         }
                         _ => {
-                            keys.state.update(cx, |s, cx| {
-                                if s.draft.handle_key(&e.keystroke, cx) {
+                            let handled = keys.state.update(cx, |s, cx| {
+                                let handled = s.draft.handle_key(&e.keystroke, cx);
+                                if handled {
                                     cx.notify();
                                 }
+                                handled
                             });
+                            if handled {
+                                cx.stop_propagation();
+                            }
                         }
                     }
                 })
@@ -2220,5 +2225,51 @@ mod tests {
         );
         vcx.run_until_parked();
         assert_eq!(changes.borrow().len(), before, "drag should not be stuck");
+    }
+
+    #[gpui::test]
+    fn fader_value_input_does_not_trap_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+
+        struct Host {
+            after_focus: FocusHandle,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div()
+                    .on_key_down(|e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "tab" {
+                            window.focus_next(cx);
+                        }
+                    })
+                    .child(
+                        Fader::new("fader")
+                            .default_value(0.0)
+                            .child(FaderValue::new().editable(true)),
+                    )
+                    .child(div().id("after").track_focus(&self.after_focus).h(px(20.0)))
+            }
+        }
+
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            after_focus: cx.focus_handle().tab_stop(true),
+        });
+        vcx.run_until_parked();
+
+        // Focus FaderValue button, open its inline input with Enter, then Tab out.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("tab");
+        let after = view.read_with(vcx, |h, _| h.after_focus.clone());
+        assert!(
+            vcx.update(|window, _| after.is_focused(window)),
+            "FaderValue inline input trapped Tab"
+        );
     }
 }

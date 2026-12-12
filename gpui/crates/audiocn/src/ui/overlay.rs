@@ -314,7 +314,7 @@ pub(crate) fn trigger(
             click.toggle(window, cx);
         })
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
-            if e.is_held {
+            if e.is_held || !key.state.read(cx).trigger_focus.is_focused(window) {
                 return;
             }
             let k = e.keystroke.key.as_str();

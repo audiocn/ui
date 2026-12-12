@@ -2650,8 +2650,8 @@ fn render_popup(
                     "end" | "pagedown" => Some(ListMove::Last),
                     _ => None,
                 };
-                cx.stop_propagation();
                 if let Some(movement) = movement {
+                    cx.stop_propagation();
                     keys_state.update(cx, |s, cx| {
                         s.highlighted = move_highlight(&disabled, s.highlighted, movement);
                         cx.notify();
@@ -2659,8 +2659,16 @@ fn render_popup(
                     return;
                 }
                 match event.keystroke.key.as_str() {
-                    "escape" | "tab" => keys_open(false, window, cx),
+                    "escape" => {
+                        cx.stop_propagation();
+                        keys_open(false, window, cx);
+                    }
+                    "tab" => {
+                        // Close the popup and let Tab propagate so focus moves on.
+                        keys_open(false, window, cx);
+                    }
                     "enter" | "space" => {
+                        cx.stop_propagation();
                         let highlighted = keys_state.read(cx).highlighted;
                         if let Some(option) = highlighted.and_then(|i| keys_options.get(i))
                             && !option.disabled
@@ -2672,6 +2680,10 @@ fn render_popup(
                         let Some(typed) = event.keystroke.key_char.clone() else {
                             return;
                         };
+                        if typed.chars().any(char::is_control) {
+                            return;
+                        }
+                        cx.stop_propagation();
                         let labels: Vec<SharedString> =
                             keys_options.iter().map(|o| o.label.clone()).collect();
                         let now = now_ms();
@@ -2908,5 +2920,58 @@ mod tests {
         );
         assert_eq!(at, point(px(180.0), px(80.0)));
         assert_eq!(corner, gpui::Anchor::TopRight);
+    }
+
+    #[gpui::test]
+    fn lcd_display_select_does_not_trap_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+
+        struct Host {
+            after_focus: FocusHandle,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div()
+                    .on_key_down(|e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "tab" {
+                            window.focus_next(cx);
+                        }
+                    })
+                    .child(
+                        LcdDisplay::new("lcd").child(
+                            LcdDisplaySelect::new("sel")
+                                .default_value("a")
+                                .child(LcdDisplaySelectTrigger::new())
+                                .child(
+                                    LcdDisplaySelectContent::new()
+                                        .child(LcdDisplaySelectItem::new("a", "Alpha"))
+                                        .child(LcdDisplaySelectItem::new("b", "Beta")),
+                                ),
+                        ),
+                    )
+                    .child(div().id("after").track_focus(&self.after_focus).h(px(20.0)))
+            }
+        }
+
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            after_focus: cx.focus_handle().tab_stop(true),
+        });
+        vcx.run_until_parked();
+
+        // Focus trigger, open popup with Enter, then Tab must close and move focus to `after`.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("tab");
+        let after = view.read_with(vcx, |h, _| h.after_focus.clone());
+        assert!(
+            vcx.update(|window, _| after.is_focused(window)),
+            "LcdDisplaySelect popup trapped Tab"
+        );
     }
 }
