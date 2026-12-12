@@ -7,7 +7,10 @@ import { useMicrophone } from "@/hooks/use-microphone";
 
 const LiveWaveformMicrophone = () => {
   const microphone = useMicrophone();
-  const analyser = useAudioAnalyser(microphone.stream, { historySize: 120 });
+  const analyser = useAudioAnalyser(microphone.stream, {
+    fftSize: 1024,
+    historySize: 120,
+  });
   const listening = microphone.status === "active";
 
   return (

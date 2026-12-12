@@ -19,7 +19,10 @@ const AudioDeviceSelectDemo = () => {
     useAudioDevices();
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const microphone = useMicrophone({ deviceId, enabled: deviceId !== null });
-  const analyser = useAudioAnalyser(microphone.stream, { historySize: 120 });
+  const analyser = useAudioAnalyser(microphone.stream, {
+    fftSize: 1024,
+    historySize: 120,
+  });
 
   return (
     <div className="flex w-full max-w-sm flex-col gap-2">

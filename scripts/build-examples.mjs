@@ -1,13 +1,50 @@
 import { execFileSync } from "node:child_process";
-import { readdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+const force = process.argv.includes("--force");
 const root = process.cwd();
+const oxfmtPkgPath = path.join(root, "node_modules/oxfmt/package.json");
 const examplesDir = path.join(root, "components/examples");
 const outFile = path.join(root, "components/docs/example-registry.tsx");
+const oxfmtConfigFile = path.join(root, "oxfmt.config.ts");
+const cacheFile = path.join(root, ".cache/examples-build.sha256");
 
-const names = await readdir(examplesDir);
+const [names, scriptBytes, oxfmtConfigBytes, oxfmtPkgRaw] = await Promise.all([
+  readdir(examplesDir),
+  readFile(new URL(import.meta.url)),
+  readFile(oxfmtConfigFile),
+  readFile(oxfmtPkgPath, "utf-8"),
+]);
 const files = names.filter((file) => file.endsWith(".tsx")).toSorted();
+const { version: oxfmtVersion = "" } = JSON.parse(oxfmtPkgRaw);
+
+const hashInputs = (outputBytes) =>
+  createHash("sha256")
+    .update(`oxfmt:${String(oxfmtVersion)}\0`)
+    .update(scriptBytes)
+    .update("\0")
+    .update(oxfmtConfigBytes)
+    .update("\0")
+    .update(files.join("\n"))
+    .update("\0")
+    .update(outputBytes)
+    .digest("hex");
+
+if (!force) {
+  try {
+    const [cached, existing] = await Promise.all([
+      readFile(cacheFile, "utf-8"),
+      readFile(outFile),
+    ]);
+    if (cached.trim() === hashInputs(existing)) {
+      process.exit(0);
+    }
+  } catch {
+    // Missing cache or output file; regenerate below.
+  }
+}
 
 const entries = files
   .map((file) => {
@@ -30,4 +67,8 @@ ${entries}
 await writeFile(outFile, content);
 // Format like the rest of the repo so regenerating leaves no diff.
 execFileSync(path.join(root, "node_modules/.bin/oxfmt"), [outFile]);
+
+const formatted = await readFile(outFile);
+await mkdir(path.dirname(cacheFile), { recursive: true });
+await writeFile(cacheFile, `${hashInputs(formatted)}\n`);
 console.log(`example registry: ${files.length} examples`);

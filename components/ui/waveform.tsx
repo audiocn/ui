@@ -21,10 +21,14 @@ import { useFrameSource } from "@/hooks/use-frame-source";
 import { useVisibility } from "@/hooks/use-visibility";
 import { resampleLevels } from "@/lib/audio/bands";
 import { clamp } from "@/lib/audio/decibels";
-import { subscribeFrame } from "@/lib/audio/frame-loop";
+import { createFrameTask } from "@/lib/audio/frame-loop";
 import { formatTime } from "@/lib/audio/time";
 import type { FrameSource } from "@/lib/audio/types";
 import { cn } from "@/lib/utils";
+
+const noop = () => {
+  // Nothing to wake yet.
+};
 
 const COLOR_REFRESH_FRAMES = 30;
 
@@ -107,7 +111,13 @@ export const WaveformCanvas = ({
   const { barGap, barRadius, barWidth, loading, peaks, progressRef, variant } =
     useWaveform("WaveformCanvas");
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const visibleRef = useVisibility(canvasRef);
+  // Wakes the paint loop when the element comes back into view.
+  const wakeRef = useRef<() => void>(noop);
+  const visibleRef = useVisibility(canvasRef, (visible) => {
+    if (visible) {
+      wakeRef.current();
+    }
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -228,9 +238,19 @@ export const WaveformCanvas = ({
       drawPass(colors.played, progress * size.width);
     };
 
-    const unsubscribe = subscribeFrame(draw);
+    // Sleeps while the element is out of view, so a hidden painter requests
+    // no frames at all; the visibility callback wakes it.
+    const task = createFrameTask(() => {
+      if (!visibleRef.current) {
+        return false;
+      }
+      draw();
+      return true;
+    });
+    wakeRef.current = task.wake;
     return () => {
-      unsubscribe();
+      wakeRef.current = noop;
+      task.stop();
       observer.disconnect();
     };
   }, [

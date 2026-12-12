@@ -601,7 +601,14 @@ export const LevelMeterScale = ({
   );
 };
 
-export type LevelMeterValueProps = Omit<DbReadoutProps, "source" | "value">;
+/**
+ * DbReadout's props, except the data and `pauseWhenHidden`: the meter feeds
+ * the readout and decides when it pauses, through its own `pauseWhenHidden`.
+ */
+export type LevelMeterValueProps = Omit<
+  DbReadoutProps,
+  "pauseWhenHidden" | "source" | "value"
+>;
 
 export const LevelMeterValue = (props: LevelMeterValueProps) => {
   const { declared, frames, minDb } = useLevelMeter("LevelMeterValue");
@@ -614,6 +621,8 @@ export const LevelMeterValue = (props: LevelMeterValueProps) => {
     <DbReadout
       className="text-muted-foreground text-xs"
       floorDb={minDb}
+      // The meter already pauses its frames while hidden.
+      pauseWhenHidden={false}
       source={declared ? null : frames}
       value={value}
       {...props}
@@ -621,11 +630,20 @@ export const LevelMeterValue = (props: LevelMeterValueProps) => {
   );
 };
 
-export type LevelMeterClipProps = Omit<ClipIndicatorProps, "source">;
+/**
+ * ClipIndicator's props, except the data and `pauseWhenHidden`: to keep
+ * counting clips offscreen, set `pauseWhenHidden={false}` on the meter.
+ */
+export type LevelMeterClipProps = Omit<
+  ClipIndicatorProps,
+  "pauseWhenHidden" | "source"
+>;
 
 export const LevelMeterClip = (props: LevelMeterClipProps) => {
   const { frames } = useLevelMeter("LevelMeterClip");
-  return <ClipIndicator source={frames} {...props} />;
+  // The meter already pauses its frames while hidden, and keeps them coming
+  // with `pauseWhenHidden={false}`, so the light follows the meter.
+  return <ClipIndicator pauseWhenHidden={false} source={frames} {...props} />;
 };
 
 const levelMeterVariants = cva(
@@ -680,6 +698,11 @@ export interface LevelMeterProps
   variant?: LevelMeterVariant;
   /** Segments for the `segmented` variant. Default 24. */
   segments?: number;
+  /**
+   * Stop reading `source` while the meter is offscreen. Default true. Set
+   * false to keep the clip light counting while the meter is out of view.
+   */
+  pauseWhenHidden?: boolean;
   actionsRef?: Ref<LevelMeterActions>;
 }
 
@@ -722,6 +745,7 @@ export const LevelMeter = ({
   variant = "solid",
   segments = DEFAULT_SEGMENTS,
   size: sizeProp,
+  pauseWhenHidden = true,
   actionsRef,
   className,
   children,
@@ -772,7 +796,10 @@ export const LevelMeter = ({
     [accept]
   );
 
-  useFrameSource(source, acceptAndCount);
+  useFrameSource(source, acceptAndCount, {
+    pauseWhenHidden,
+    target: rootRef,
+  });
 
   const declarativeKey = serializeLevels(channels, peakDb, rmsDb);
   let declaredCount: number | null = null;

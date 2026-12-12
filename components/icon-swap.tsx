@@ -1,31 +1,58 @@
 "use client";
 
-import type { AnimatePresenceProps, HTMLMotionProps } from "motion/react";
-import { AnimatePresence, motion } from "motion/react";
+import type { ComponentProps, ReactNode, Ref } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-export function IconSwap(props: React.PropsWithChildren<AnimatePresenceProps>) {
-  return <AnimatePresence mode="popLayout" initial={false} {...props} />;
+import { cn } from "@/lib/utils";
+
+export function IconSwap({ children }: { children?: ReactNode }) {
+  const containerRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container) {
+      container.dataset.iconSwapReady = "";
+    }
+  }, []);
+
+  return (
+    <span className="contents" ref={containerRef}>
+      {children}
+    </span>
+  );
 }
 
-type MotionElement = typeof motion.div | typeof motion.span;
-
 export function IconSwapItem({
-  as: Component = motion.div,
+  as: Component = "div",
+  className,
+  ref: callerRef,
   ...props
-}: HTMLMotionProps<"div"> & {
-  as?: MotionElement;
+}: ComponentProps<"div"> & {
+  as?: "div" | "span";
+  ref?: Ref<HTMLDivElement>;
 }) {
+  const animateOnSwap = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node?.closest("[data-icon-swap-ready]")) {
+        node.dataset.iconSwapAnimate = "";
+      }
+      if (typeof callerRef === "function") {
+        callerRef(node);
+      } else if (callerRef) {
+        callerRef.current = node;
+      }
+    },
+    [callerRef]
+  );
+
   return (
     <Component
-      initial={{ filter: "blur(4px)", opacity: 0, scale: 0.25 }}
-      animate={{ filter: "blur(0px)", opacity: 1, scale: 1 }}
-      exit={{ filter: "blur(4px)", opacity: 0, scale: 0.25 }}
-      transition={{
-        bounce: 0,
-        duration: 0.3,
-        type: "spring",
-      }}
+      className={cn(
+        "data-icon-swap-animate:motion-safe:animate-icon-swap-in",
+        className
+      )}
       {...props}
+      ref={animateOnSwap}
     />
   );
 }
