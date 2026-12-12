@@ -1,7 +1,7 @@
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc";
 
-import { ComponentPreviewTabs } from "@/components/docs/component-preview-tabs";
 import { GpuiPreview } from "@/components/docs/gpui-preview";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { codeThemes } from "@/lib/docs/code-themes";
 import { readGpuiExample } from "@/lib/docs/gpui-source";
 
@@ -20,6 +20,10 @@ interface GpuiExampleProps {
 /**
  * `<ComponentPreview>` for GPUI: the live wasm example, and the Rust that
  * draws it, read from the gallery crate so it can't drift.
+ *
+ * React previews load their code by registry name (`ComponentPreviewTabs`);
+ * a GPUI example has no registry entry, so its Rust is highlighted here, at
+ * build time, and the preview box matches the React one.
  */
 export const GpuiExample = async ({
   code,
@@ -31,18 +35,33 @@ export const GpuiExample = async ({
   const source = code ?? (await readGpuiExample(demo, variant));
 
   return (
-    <ComponentPreviewTabs
-      className="p-0 sm:p-0"
-      code={<ServerCodeBlock code={source} lang="rust" themes={codeThemes} />}
-      preview={
-        <GpuiPreview
-          className="rounded-xl"
-          demo={demo}
-          eager={eager}
-          initialHeight={height}
-          variant={variant}
-        />
-      }
-    />
+    <div className="not-prose my-6">
+      <Tabs defaultValue="preview">
+        <TabsList variant="line">
+          <TabsTrigger value="preview">Preview</TabsTrigger>
+          <TabsTrigger value="code">Code</TabsTrigger>
+        </TabsList>
+        <TabsContent value="preview">
+          <div
+            className="bg-background relative flex min-h-72 w-full items-center justify-center rounded-xl border"
+            data-slot="component-preview"
+          >
+            <GpuiPreview
+              className="rounded-xl"
+              demo={demo}
+              eager={eager}
+              initialHeight={height}
+              variant={variant}
+            />
+          </div>
+        </TabsContent>
+        <TabsContent
+          className="[&_figure]:my-0 [&_pre]:max-h-[32rem]"
+          value="code"
+        >
+          <ServerCodeBlock code={source} lang="rust" themes={codeThemes} />
+        </TabsContent>
+      </Tabs>
+    </div>
   );
 };
