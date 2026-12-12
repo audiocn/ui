@@ -8,9 +8,11 @@
 # checksum-verified release with scripts/install-wasm-bindgen.sh.
 # Optional: wasm-opt (binaryen) shrinks the bundle when it's on PATH (skip with NO_WASM_OPT=1).
 set -euo pipefail
+# A relative [outdir] is relative to where this is run from; the default is gpui/target/web.
+OUT="${1:-}"
+case "$OUT" in "" | /*) ;; *) OUT="$PWD/$OUT" ;; esac
 cd "$(dirname "$0")/.."
-OUT="${1:-target/web}"
-case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+OUT="${OUT:-$PWD/target/web}"
 WASM_BINDGEN_VERSION=0.2.129
 
 cargo build --locked --release --target wasm32-unknown-unknown -p audiocn-gallery
@@ -28,4 +30,7 @@ if [ -z "${NO_WASM_OPT:-}" ] && wasm-opt --version >/dev/null 2>&1; then
     "$OUT/gallery_bg.wasm" -o "$OUT/gallery_bg.wasm"
 fi
 cp crates/gallery/index.html "$OUT/index.html"
+# The wasm embeds the gallery's OFL fonts: their notices and licences ship with it.
+mkdir -p "$OUT/licenses"
+cp crates/gallery/assets/fonts/OFL-*.txt "$OUT/licenses/"
 ls -lh "$OUT"

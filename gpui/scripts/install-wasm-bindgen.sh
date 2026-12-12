@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the pinned wasm-bindgen CLI into <dir>/bin (default: gpui/target/tools),
-# verifying the release tarball's SHA-256, and prints the bin directory.
+# verifying the release tarball's SHA-256, and prints the bin directory (absolute).
+# A relative <dir> is relative to where this is run from.
 #
 #   scripts/install-wasm-bindgen.sh [dir]
 #
@@ -9,8 +10,10 @@
 # (gh api repos/wasm-bindgen/wasm-bindgen/releases/tags/<version>).
 set -euo pipefail
 VERSION=0.2.129
+DIR="${1:-}"
+case "$DIR" in "" | /*) ;; *) DIR="$PWD/$DIR" ;; esac
 cd "$(dirname "$0")/.."
-DIR="${1:-target/tools}"
+DIR="${DIR:-$PWD/target/tools}"
 BIN="$DIR/bin"
 
 case "$(uname -s)-$(uname -m)" in
