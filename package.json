@@ -19,6 +19,7 @@
     "check": "node scripts/check.mjs",
     "fix": "ultracite fix",
     "examples:build": "node scripts/build-examples.mjs",
+    "gpui:build": "bash scripts/build-gpui-demos.sh",
     "test:e2e": "playwright test",
     "test:install": "node scripts/test-install.mjs"
   },
