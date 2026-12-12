@@ -123,3 +123,5 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+The GPUI gallery (`gpui/crates/gallery`, also built to WebAssembly for the docs) bundles [DM Sans](https://github.com/googlefonts/dm-fonts), [Outfit](https://github.com/Outfitio/Outfit-Fonts), [Geist Mono](https://github.com/vercel/geist-font) and [Doto](https://github.com/oliverlalan/Doto), each licensed under the SIL Open Font License, Version 1.1. Their copyright notices and licence texts are in `gpui/crates/gallery/assets/fonts/OFL-*.txt`.
