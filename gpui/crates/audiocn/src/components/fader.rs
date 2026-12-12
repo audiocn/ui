@@ -1272,6 +1272,7 @@ impl RenderOnce for FaderTrack {
                 }
             })
             .when(!ctx.disabled, |el| {
+                let release_hit = press_ctx.clone();
                 el.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                     let ctx = &press_ctx;
                     ctx.start_drag(0.0, window, cx);
@@ -1282,6 +1283,9 @@ impl RenderOnce for FaderTrack {
                         window,
                         cx,
                     );
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    release_hit.end_drag(window, cx);
                 })
             });
 
@@ -1504,6 +1508,7 @@ impl RenderOnce for FaderThumb {
         } else {
             let hover = ctx.state.clone();
             let down = ctx.clone();
+            let up = ctx.clone();
             let keys = ctx.clone();
             thumb
                 .track_focus(&focus)
@@ -1524,6 +1529,9 @@ impl RenderOnce for FaderThumb {
                         .map_or(0.0, |center| down.axis(e.position) - center);
                     // Vertical travel runs bottom-up while y runs top-down.
                     down.start_drag(offset, window, cx);
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    up.end_drag(window, cx);
                 })
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
                     if keys.handle_key(e, window, cx) {
@@ -2120,5 +2128,97 @@ mod tests {
         d.anchor = d.prev(d.cursor);
         d.insert("");
         assert_eq!(d.text, "1");
+    }
+
+    #[gpui::test]
+    fn fast_click_on_track_commits_and_does_not_stick_drag(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, InputEvent, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                div().w(px(220.0)).p(px(10.0)).child(
+                    Fader::new("fader")
+                        .orientation(Orientation::Horizontal)
+                        .min(-60.0)
+                        .max(6.0)
+                        .default_value(-60.0)
+                        .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                        .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                        .child(FaderTrack::new().child(FaderThumb::new())),
+                )
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let (ch, cm) = (changes.clone(), commits.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            changes: ch,
+            commits: cm,
+        });
+        vcx.run_until_parked();
+
+        // Fast click near the middle of the horizontal fader track (same-frame down + up,
+        // before a repaint can register window-level drag listeners).
+        let pos = point(px(120.0), px(20.0));
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            commits.borrow().len(),
+            1,
+            "fast click must fire on_value_committed; changes={:?} commits={:?}",
+            changes.borrow(),
+            commits.borrow()
+        );
+        let committed = commits.borrow()[0];
+        assert!(
+            committed > -60.0,
+            "expected click to move fader, got {committed}"
+        );
+
+        // Moving the mouse afterward must not keep dragging.
+        let before = changes.borrow().len();
+        vcx.simulate_mouse_move(
+            point(px(180.0), px(20.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(changes.borrow().len(), before, "drag should not be stuck");
     }
 }

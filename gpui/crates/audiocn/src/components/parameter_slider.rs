@@ -927,6 +927,7 @@ impl RenderOnce for ParameterSliderInput {
                 return span.into_any_element();
             }
             let drag = ctx.clone();
+            let up = ctx.clone();
             span.cursor(CursorStyle::ResizeLeftRight)
                 .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
                     let start = (e.position.x.as_f32(), down.latest(cx));
@@ -934,6 +935,15 @@ impl RenderOnce for ParameterSliderInput {
                         s.scrub = Some(start);
                         cx.notify();
                     });
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    let was = up.state.update(cx, |s, cx| {
+                        cx.notify();
+                        s.scrub.take().is_some()
+                    });
+                    if was {
+                        up.commit_latest(window, cx);
+                    }
                 })
                 .child(
                     canvas(
@@ -945,6 +955,16 @@ impl RenderOnce for ParameterSliderInput {
                             let moved = drag.clone();
                             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                                 if phase != DispatchPhase::Bubble {
+                                    return;
+                                }
+                                if e.pressed_button != Some(MouseButton::Left) {
+                                    let was = moved.state.update(cx, |s, cx| {
+                                        cx.notify();
+                                        s.scrub.take().is_some()
+                                    });
+                                    if was {
+                                        moved.commit_latest(window, cx);
+                                    }
                                     return;
                                 }
                                 let Some((x0, v0)) = moved.state.read(cx).scrub else {
@@ -1166,9 +1186,13 @@ impl RenderOnce for ParameterSliderControl {
             .top(-slop)
             .bottom(-slop)
             .when(!ctx.disabled, |el| {
+                let release_hit = press.clone();
                 el.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                     press.start_drag(0.0, window, cx);
                     press.drag_to(e.position, window, cx);
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    release_hit.end_drag(window, cx);
                 })
             });
 
@@ -1221,6 +1245,7 @@ impl RenderOnce for ParameterSliderControl {
         } else {
             let hover = ctx.state.clone();
             let down = ctx.clone();
+            let up = ctx.clone();
             let keys = ctx.clone();
             let position = ctx.position;
             thumb
@@ -1242,6 +1267,9 @@ impl RenderOnce for ParameterSliderControl {
                             - (track.origin.x.as_f32() + position * track.size.width.as_f32())
                     });
                     down.start_drag(offset, window, cx);
+                })
+                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                    up.end_drag(window, cx);
                 })
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
                     if keys.handle_key(e, window, cx) {
@@ -1565,6 +1593,113 @@ mod tests {
             Some(scrubbed),
             "blur emitted reverting commit: {:?}",
             commits.borrow()
+        );
+    }
+
+    #[gpui::test]
+    fn fast_click_on_track_and_unit_commits_without_stuck_drag(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, InputEvent, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                div().w(px(220.0)).p(px(10.0)).child(
+                    ParameterSlider::new("ps")
+                        .min(0.0)
+                        .max(100.0)
+                        .step(1.0)
+                        .default_value(0.0)
+                        .unit("Hz")
+                        .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                        .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                        .child(ParameterSliderHeader::new().child(ParameterSliderInput::new()))
+                        .child(ParameterSliderControl::new()),
+                )
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let (ch, cm) = (changes.clone(), commits.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            changes: ch,
+            commits: cm,
+        });
+        vcx.run_until_parked();
+
+        let fast_click = |vcx: &mut gpui::VisualTestContext, pos: Point<Pixels>| {
+            vcx.update(|window, cx| {
+                window.dispatch_event(
+                    MouseDownEvent {
+                        position: pos,
+                        modifiers: Modifiers::none(),
+                        button: MouseButton::Left,
+                        click_count: 1,
+                        first_mouse: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    MouseUpEvent {
+                        position: pos,
+                        modifiers: Modifiers::none(),
+                        button: MouseButton::Left,
+                        click_count: 1,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+        };
+
+        // Fast click on the track (header h=28 + gap 8 + control h=16 -> control center y~10+28+8+8=54).
+        fast_click(vcx, point(px(120.0), px(54.0)));
+        assert_eq!(
+            commits.borrow().len(),
+            1,
+            "fast track click must commit; changes={:?} commits={:?}",
+            changes.borrow(),
+            commits.borrow()
+        );
+        let after_track = changes.borrow().len();
+        vcx.simulate_mouse_move(
+            point(px(180.0), px(54.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(
+            changes.borrow().len(),
+            after_track,
+            "track drag must not stick"
+        );
+
+        // Fast click on the unit scrub area (p=10, input w=64 -> unit at x=74..94, y=10..38).
+        fast_click(vcx, point(px(84.0), px(24.0)));
+        let after_unit = changes.borrow().len();
+        vcx.simulate_mouse_move(
+            point(px(140.0), px(24.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(
+            changes.borrow().len(),
+            after_unit,
+            "unit scrub must not stick"
         );
     }
 }

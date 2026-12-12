@@ -2172,8 +2172,19 @@ impl RenderOnce for AudioPlayerSeek {
                 |_, _, _| {},
                 move |_, _, window, _| {
                     let move_seek = seek.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    let move_player = player.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if !phase.bubble() {
+                            return;
+                        }
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            let committed = move_seek.update(cx, |s, cx| {
+                                cx.notify();
+                                s.drag.take()
+                            });
+                            if let Some(value) = committed {
+                                move_player.seek(value, window, cx);
+                            }
                             return;
                         }
                         move_seek.update(cx, |s, cx| {
@@ -2226,6 +2237,8 @@ impl RenderOnce for AudioPlayerSeek {
 
         // `before:-inset-y-1.5`: a taller hit area around the 16px control.
         let hit_seek = seek.clone();
+        let hit_up_seek = seek;
+        let hit_up_player = context.player.clone();
         let hit_focus = focus.clone();
         let hit = div()
             .id("hit")
@@ -2242,6 +2255,15 @@ impl RenderOnce for AudioPlayerSeek {
                         cx.notify();
                     }
                 });
+            })
+            .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                let committed = hit_up_seek.update(cx, |s, cx| {
+                    cx.notify();
+                    s.drag.take()
+                });
+                if let Some(value) = committed {
+                    hit_up_player.seek(value, window, cx);
+                }
             });
 
         let player = context.player.clone();
@@ -2772,5 +2794,116 @@ mod tests {
         assert_eq!(broken.state().status, AudioPlayerStatus::Error);
         assert!(broken.state().error.is_some());
         assert!(broken.play_at(Instant::now()).is_empty());
+    }
+
+    #[gpui::test]
+    fn seek_fast_click_seeks_and_does_not_stick_drag(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, InputEvent, IntoElement, Modifiers, MouseDownEvent, Render, point};
+        use std::cell::RefCell;
+
+        #[derive(Clone)]
+        struct RecordingPlayer {
+            seeks: Rc<RefCell<Vec<f64>>>,
+            time: FrameEmitter<f64>,
+        }
+
+        impl AudioPlayerController for RecordingPlayer {
+            fn state(&self, _cx: &App) -> AudioPlayerState {
+                AudioPlayerState {
+                    status: AudioPlayerStatus::Paused,
+                    current_time: 0.0,
+                    duration: 100.0,
+                    ..AudioPlayerState::default()
+                }
+            }
+            fn time(&self, _cx: &App) -> FrameSource<f64> {
+                self.time.source()
+            }
+            fn play(&self, _window: &mut Window, _cx: &mut App) {}
+            fn pause(&self, _window: &mut Window, _cx: &mut App) {}
+            fn toggle(&self, _window: &mut Window, _cx: &mut App) {}
+            fn seek(&self, seconds: f64, _window: &mut Window, _cx: &mut App) {
+                self.seeks.borrow_mut().push(seconds);
+            }
+            fn set_volume(&self, _volume: f32, _window: &mut Window, _cx: &mut App) {}
+            fn set_muted(&self, _muted: bool, _window: &mut Window, _cx: &mut App) {}
+            fn set_loop(&self, _looping: bool, _window: &mut Window, _cx: &mut App) {}
+            fn set_playback_rate(&self, _rate: f32, _window: &mut Window, _cx: &mut App) {}
+        }
+
+        struct Host {
+            player: RecordingPlayer,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div().w(px(220.0)).p(px(10.0)).child(
+                    AudioPlayer::new("player")
+                        .player(self.player.clone())
+                        .child(AudioPlayerSeek::new()),
+                )
+            }
+        }
+
+        let seeks = Rc::new(RefCell::new(Vec::new()));
+        let player = RecordingPlayer {
+            seeks: seeks.clone(),
+            time: FrameEmitter::new(),
+        };
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host { player });
+        vcx.run_until_parked();
+
+        // Fast click on the seek track (same-frame down + up; p=10, seek h=16 -> y=18).
+        let pos = point(px(110.0), px(18.0));
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    position: pos,
+                    modifiers: Modifiers::none(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            seeks.borrow().len(),
+            1,
+            "fast click on AudioPlayerSeek must seek immediately; seeks={:?}",
+            seeks.borrow()
+        );
+        assert!(seeks.borrow()[0] > 0.0);
+
+        // Moving the mouse and releasing elsewhere must not seek again (no stuck drag).
+        vcx.simulate_mouse_move(
+            point(px(180.0), px(18.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.simulate_mouse_up(
+            point(px(180.0), px(18.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(seeks.borrow().len(), 1, "seek drag must not be stuck");
     }
 }
