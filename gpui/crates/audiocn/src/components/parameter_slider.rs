@@ -227,6 +227,8 @@ struct ParamState {
     track: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The number field's text while it has focus.
     draft: Option<TextDraft>,
+    /// True once the user has typed into `draft`; blur only commits dirty drafts.
+    draft_dirty: bool,
     /// Scrubbing the unit: (pointer x at the start, value at the start).
     scrub: Option<(f32, f32)>,
     /// `ParameterSliderLabel`'s text: the thumb's accessible name.
@@ -566,10 +568,11 @@ impl RenderOnce for ParameterSlider {
         let state = window.use_keyed_state(self.id.clone(), cx, |window, cx| {
             let input_focus = cx.focus_handle().tab_stop(true);
             let blur = cx.on_blur(&input_focus, window, |s: &mut ParamState, window, cx| {
+                let dirty = std::mem::take(&mut s.draft_dirty);
                 let Some(draft) = s.draft.take() else {
                     return;
                 };
-                if let Some(apply) = s.apply_draft.clone() {
+                if dirty && let Some(apply) = s.apply_draft.clone() {
                     window.defer(cx, move |window, cx| apply(draft.text, window, cx));
                 }
                 cx.notify();
@@ -586,6 +589,7 @@ impl RenderOnce for ParameterSlider {
                 ring: ThumbRing::default(),
                 track: Rc::new(Cell::new(None)),
                 draft: None,
+                draft_dirty: false,
                 scrub: None,
                 label: None,
                 apply_draft: None,
@@ -808,13 +812,21 @@ impl RenderOnce for ParameterSliderInput {
         let focused = focus.is_focused(window);
         let shown = format_number(ctx.value, ctx.decimals);
 
-        // Starts editing when focus arrives (click or Tab).
-        if focused && draft.is_none() {
-            ctx.state.update(cx, |s, _| {
-                let mut d = TextDraft::new(shown.clone());
-                d.select_all();
-                s.draft = Some(d);
-            });
+        // Starts editing when focus arrives (click or Tab), and keeps an unedited
+        // draft synced if the value changed externally or via scrub.
+        if focused {
+            let needs_sync = match &draft {
+                None => true,
+                Some(d) => !ctx.state.read(cx).draft_dirty && d.text != shown,
+            };
+            if needs_sync {
+                ctx.state.update(cx, |s, _| {
+                    let mut d = TextDraft::new(shown.clone());
+                    d.select_all();
+                    s.draft = Some(d);
+                    s.draft_dirty = false;
+                });
+            }
         }
         let draft = ctx.state.read(cx).draft.clone();
 
@@ -845,6 +857,7 @@ impl RenderOnce for ParameterSliderInput {
                         match ks.key.as_str() {
                             "enter" => {
                                 let text = keys.state.update(cx, |s, cx| {
+                                    s.draft_dirty = false;
                                     cx.notify();
                                     s.draft.take().map(|d| d.text)
                                 });
@@ -858,6 +871,7 @@ impl RenderOnce for ParameterSliderInput {
                                     let mut d = TextDraft::new(shown);
                                     d.anchor = d.cursor;
                                     s.draft = Some(d);
+                                    s.draft_dirty = false;
                                 });
                             }
                             "up" | "down" => {
@@ -878,15 +892,20 @@ impl RenderOnce for ParameterSliderInput {
                                     let mut d = TextDraft::new(format_number(next, decimals));
                                     d.select_all();
                                     s.draft = Some(d);
+                                    s.draft_dirty = false;
                                     cx.notify();
                                 });
                             }
                             _ => {
                                 keys.state.update(cx, |s, cx| {
-                                    if let Some(d) = &mut s.draft
-                                        && d.handle_key(ks, cx)
-                                    {
-                                        cx.notify();
+                                    if let Some(d) = &mut s.draft {
+                                        let before = d.text.clone();
+                                        if d.handle_key(ks, cx) {
+                                            if d.text != before {
+                                                s.draft_dirty = true;
+                                            }
+                                            cx.notify();
+                                        }
                                     }
                                 });
                             }
@@ -934,6 +953,16 @@ impl RenderOnce for ParameterSliderInput {
                                 let steps = ((e.position.x.as_f32() - x0) / SCRUB_PIXELS).trunc();
                                 let next = moved.field_step(v0, steps as f64 * decimal(moved.step));
                                 moved.change(next, ParameterChangeReason::Input, window, cx);
+                                let decimals = moved.decimals;
+                                moved.state.update(cx, |s, cx| {
+                                    if s.draft.is_some() {
+                                        let mut d = TextDraft::new(format_number(next, decimals));
+                                        d.select_all();
+                                        s.draft = Some(d);
+                                        s.draft_dirty = false;
+                                        cx.notify();
+                                    }
+                                });
                             });
                             let released = drag.clone();
                             window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
@@ -1423,5 +1452,119 @@ mod tests {
         let law = law(-1000.0, 1000.0, 5.0, 50.0);
         let format = |v: f32| format!("{} ms", to_fixed(v, 0));
         assert_eq!(law.widest_value(&format), "-1000 ms".len());
+    }
+
+    #[gpui::test]
+    fn scrubbing_while_input_focused_does_not_revert_on_blur(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            other_focus: FocusHandle,
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(240.0))
+                    .child(
+                        ParameterSlider::new("param")
+                            .min(0.0)
+                            .max(100.0)
+                            .step(1.0)
+                            .default_value(50.0)
+                            .unit("Hz")
+                            .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                            .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                            .child(ParameterSliderHeader::new().child(ParameterSliderInput::new())),
+                    )
+                    .child(div().id("other").track_focus(&self.other_focus).h(px(20.0)))
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let (ch, cm) = (changes.clone(), commits.clone());
+        let (view, vcx) = cx.add_window_view(move |_, cx| Host {
+            other_focus: cx.focus_handle().tab_stop(true),
+            changes: ch,
+            commits: cm,
+        });
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+
+        // Click ParameterSliderInput to focus it (x=0..64, y=0..28).
+        vcx.simulate_click(point(px(30.0), px(14.0)), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        let other = view.read_with(vcx, |h, _| h.other_focus.clone());
+        assert!(
+            vcx.update(|window, cx| window.focused(cx).is_some() && !other.is_focused(window)),
+            "ParameterSliderInput should be focused after click"
+        );
+
+        // Input is 64px wide (x=0..64), unit "Hz" starts at x=64, h=28 (y=0..28).
+        let unit_pos = point(px(74.0), px(14.0));
+        vcx.simulate_mouse_down(unit_pos, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(
+            point(px(94.0), px(14.0)),
+            Some(MouseButton::Left),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(
+            point(px(94.0), px(14.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+
+        assert!(
+            vcx.update(|window, cx| window.focused(cx).is_some()),
+            "focus after scrub"
+        );
+
+        let scrubbed = *changes.borrow().last().expect("scrub should emit a change");
+        assert!(scrubbed > 50.0, "expected scrubbed > 50, got {scrubbed}");
+
+        // Blur the input by clicking the sibling focusable element.
+        vcx.simulate_click(point(px(10.0), px(40.0)), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        let other = view.read_with(vcx, |h, _| h.other_focus.clone());
+        assert!(
+            vcx.update(|window, _| other.is_focused(window)),
+            "other should be focused after click"
+        );
+
+        assert_eq!(
+            changes.borrow().last().copied(),
+            Some(scrubbed),
+            "blur reverted scrubbed value: {:?}",
+            changes.borrow()
+        );
+        assert_eq!(
+            commits.borrow().last().copied(),
+            Some(scrubbed),
+            "blur emitted reverting commit: {:?}",
+            commits.borrow()
+        );
     }
 }

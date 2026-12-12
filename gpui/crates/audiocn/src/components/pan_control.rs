@@ -312,6 +312,8 @@ impl PanModel {
 
     /// Double-clicking the thumb centres it.
     fn center(&mut self, s: &PanSettings, fx: &mut Vec<PanEffect>) {
+        // Cancel any in-flight press so bubbling mouse-up cannot emit a stale Commit after 0.
+        self.press = None;
         self.set(s, 0.0, fx);
         fx.push(PanEffect::Commit(0.0));
     }
@@ -635,6 +637,7 @@ impl RenderOnce for PanControl {
                     })
                     .on_mouse_up(MouseButton::Left, move |e: &MouseUpEvent, window, cx| {
                         if e.click_count == 2 {
+                            cx.stop_propagation();
                             act(&center, window, cx, |s, settings| {
                                 let mut fx = Vec::new();
                                 s.model.center(settings, &mut fx);
@@ -920,5 +923,62 @@ mod tests {
         assert_eq!(round_value_to_step(0.333, 0.05, -1.0), 0.35);
         assert_eq!(round_value_to_step(-0.024, 0.05, -1.0), 0.0);
         assert_eq!(new_value(0.1, 0.05, 1.0, -1.0, 1.0), 0.15);
+    }
+
+    #[gpui::test]
+    fn double_click_thumb_does_not_emit_stale_commit_after_center(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Modifiers, Render, point};
+        use std::cell::RefCell;
+
+        struct Host {
+            commits: Rc<RefCell<Vec<f32>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let commits = self.commits.clone();
+                div().w(px(200.0)).p(px(20.0)).child(
+                    PanControl::new("pan")
+                        .default_value(0.5)
+                        .step(0.05)
+                        .on_value_committed(move |v, _, _| commits.borrow_mut().push(v)),
+                )
+            }
+        }
+
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let cm = commits.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host { commits: cm });
+        vcx.run_until_parked();
+
+        // Container width 200 with p(20) -> PanControl width 160 at x=20..180, y=20..34.
+        // thumb_size=14 -> track x=27..173 (w=146). value=0.5 -> thumb center x=27 + 0.75*146 = 136.5, y=27.
+        let thumb_pos = point(px(136.5), px(27.0));
+        // Slight jitter (+4px -> +0.05 step to 0.55, still under the thumb) before click-2 MouseUp.
+        let jitter_pos = point(px(140.5), px(27.0));
+
+        vcx.simulate_mouse_down(thumb_pos, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(jitter_pos, Some(MouseButton::Left), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_event(MouseUpEvent {
+            position: jitter_pos,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+        vcx.run_until_parked();
+
+        let recorded = commits.borrow();
+        assert_eq!(recorded.last(), Some(&0.0), "commits: {recorded:?}");
+        assert_eq!(
+            recorded.iter().filter(|&&v| v == 0.0).count(),
+            1,
+            "commits: {recorded:?}"
+        );
     }
 }

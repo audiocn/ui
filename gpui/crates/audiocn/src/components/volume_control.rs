@@ -158,9 +158,8 @@ impl VolumeCtx {
             if next > 0.0 {
                 s.last_audible = next;
             }
-            // Mirrors the latest value so a following toggle or commit sees it.
-            s.volume = next;
             if !controlled {
+                s.volume = next;
                 cx.notify();
             }
         });
@@ -172,8 +171,8 @@ impl VolumeCtx {
     fn set_muted(&self, next: bool, window: &mut Window, cx: &mut App) {
         let controlled = self.muted_controlled;
         self.state.update(cx, |s, cx| {
-            s.muted = next;
             if !controlled {
+                s.muted = next;
                 cx.notify();
             }
         });
@@ -945,5 +944,73 @@ mod tests {
         assert_eq!(snap(0.62, 0.05), 0.6);
         assert_eq!(snap(0.63, 0.05), 0.65);
         assert_eq!(snap(1.2, 0.05), 1.0);
+    }
+
+    #[gpui::test]
+    fn controlled_rejected_edits_do_not_corrupt_state(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, IntoElement, Render};
+        use std::cell::RefCell;
+
+        struct Host {
+            changes: Rc<RefCell<Vec<f32>>>,
+            commits: Rc<RefCell<Vec<f32>>>,
+            mutes: Rc<RefCell<Vec<bool>>>,
+        }
+
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let commits = self.commits.clone();
+                let mutes = self.mutes.clone();
+                VolumeControl::new("vol")
+                    .value(0.5)
+                    .muted(false)
+                    .curve(VolumeCurve::Linear)
+                    .step(0.1)
+                    .on_value_change(move |v, _, _| changes.borrow_mut().push(v))
+                    .on_value_committed(move |v, _, _| commits.borrow_mut().push(v))
+                    .on_muted_change(move |m, _, _| mutes.borrow_mut().push(m))
+            }
+        }
+
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let commits = Rc::new(RefCell::new(Vec::new()));
+        let mutes = Rc::new(RefCell::new(Vec::new()));
+        let (c, cm, m) = (changes.clone(), commits.clone(), mutes.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Host {
+            changes: c,
+            commits: cm,
+            mutes: m,
+        });
+        vcx.run_until_parked();
+
+        // Tab once -> mute button. Press space twice while parent rejects mute.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("space");
+        vcx.simulate_keystrokes("space");
+        assert_eq!(*mutes.borrow(), vec![true, true]);
+
+        // Tab again -> slider thumb. Press right twice while parent rejects value change.
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("right");
+        vcx.simulate_keystrokes("right");
+        let ch = changes.borrow();
+        assert_eq!(ch.len(), 2);
+        assert!(
+            (ch[0] - 0.6).abs() < 1e-5 && (ch[1] - 0.6).abs() < 1e-5,
+            "{ch:?}"
+        );
+        let cm = commits.borrow();
+        assert_eq!(cm.len(), 2);
+        assert!(
+            (cm[0] - 0.5).abs() < 1e-5 && (cm[1] - 0.5).abs() < 1e-5,
+            "{cm:?}"
+        );
     }
 }
