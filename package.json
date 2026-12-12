@@ -8,7 +8,7 @@
     "brand:build": "node scripts/build-brand-icons.mjs",
     "og:build": "node scripts/build-social-images.mjs",
     "dev": "node scripts/build-examples.mjs && next dev",
-    "build": "node scripts/build-brand-icons.mjs && node scripts/build-examples.mjs && shadcn build && bash scripts/build-gpui-demos.sh --if-needed && next build",
+    "build": "node scripts/build-brand-icons.mjs && node scripts/build-examples.mjs && shadcn build && next build",
     "start": "next start",
     "postinstall": "fumadocs-mdx",
     "react-doctor": "react-doctor --verbose -y --no-score",
