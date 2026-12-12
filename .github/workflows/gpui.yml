@@ -2,7 +2,8 @@ name: GPUI
 
 # The Rust/GPUI port lives in gpui/. It also reads files outside gpui/: the
 # gallery embeds app/globals.css (theme presets) and the React docs pages in
-# content/docs (example headings), so changes there run this workflow too.
+# content/docs (example headings), and the device tests decode a demo sound
+# from public/sounds, so changes there run this workflow too.
 on:
   push:
     branches: [main]
@@ -12,6 +13,8 @@ on:
       - "content/docs/**"
       - "scripts/build-gpui-demos.sh"
       - ".github/workflows/gpui.yml"
+      # Decoded by the device feature's tests (io/buffer.rs) and device_smoke.
+      - "public/sounds/peon-work-work.wav"
   pull_request:
     paths:
       - "gpui/**"
@@ -19,6 +22,8 @@ on:
       - "content/docs/**"
       - "scripts/build-gpui-demos.sh"
       - ".github/workflows/gpui.yml"
+      # Decoded by the device feature's tests (io/buffer.rs) and device_smoke.
+      - "public/sounds/peon-work-work.wav"
   workflow_dispatch:
 
 permissions:
@@ -26,7 +31,8 @@ permissions:
 
 concurrency:
   group: gpui-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only superseded PR runs: a run on main may be uploading that commit's demos.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -59,9 +65,14 @@ jobs:
             libx11-xcb-dev libfontconfig-dev libasound2-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -p audiocn -p audiocn-gallery -- -D warnings
-      - run: cargo clippy --locked --all-targets -p audiocn -p audiocn-gallery --features audiocn/device -- -D warnings
+      # audiocn-gallery/device turns on audiocn/device too; audiocn/device alone
+      # leaves the gallery's device code uncompiled.
+      - run: cargo clippy --locked --all-targets -p audiocn -p audiocn-gallery --features audiocn-gallery/device -- -D warnings
+      - run: cargo build --locked -p audiocn-gallery --features device
       - run: cargo test --locked -p audiocn
       - run: cargo test --locked -p audiocn --features device
+      - run: cargo test --locked -p audiocn-gallery
+      - run: cargo test --locked -p audiocn-gallery --features device
 
   demos:
     name: wasm demos for the docs
