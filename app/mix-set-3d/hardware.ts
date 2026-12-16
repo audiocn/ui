@@ -255,6 +255,18 @@ export const makeHardware = (
       }
     });
   };
+  // All pots share two buffers, including the larger intensity dial.
+  const smooth = new CylinderGeometry(0.97, 1, 1, 80);
+  const knurled = smooth.clone();
+  const attr = knurled.attributes.position;
+  for (let i = 0; i < attr.count; i += 1) {
+    const a = attr.getX(i);
+    const b = attr.getZ(i);
+    if (Math.cos(Math.atan2(a, b) * 40) < 0) {
+      attr.setXYZ(i, a * 0.94, attr.getY(i), b * 0.94);
+    }
+  }
+  knurled.computeVertexNormals();
   const dial = (
     px: number,
     y: number,
@@ -272,19 +284,9 @@ export const makeHardware = (
       color: number,
       ridges = false
     ) => {
-      const geo = new CylinderGeometry(radius * 0.97, radius, d, 80, 1, false);
-      if (ridges) {
-        const attr = geo.attributes.position;
-        for (let i = 0; i < attr.count; i += 1) {
-          const a = attr.getX(i);
-          const b = attr.getZ(i);
-          if (Math.cos(Math.atan2(a, b) * 40) < 0) {
-            attr.setXYZ(i, a * 0.94, attr.getY(i), b * 0.94);
-          }
-        }
-        geo.computeVertexNormals();
-      }
+      const geo = ridges ? knurled : smooth;
       const mesh = new Mesh(geo, metal(color));
+      mesh.scale.set(radius, d, radius);
       mesh.rotation.x = Math.PI / 2;
       mesh.position.z = z;
       node.add(mesh);

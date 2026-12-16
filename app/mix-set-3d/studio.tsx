@@ -116,7 +116,7 @@ const Display = ({ mix, desk }: { mix: MixSet; desk: Bindings }) => {
           {formatClock(beat)} / {formatClock(song.seconds)}
         </div>
       </div>
-      <Controls desk={desk} position={beat} />
+      {mix.layout ? <Controls desk={desk} position={beat} /> : null}
     </>
   );
 };
@@ -198,6 +198,7 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
       return;
     }
     let live = true;
+    let pending = 0;
     node.focus();
     const error = () => {
       if (live) {
@@ -208,13 +209,20 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
       try {
         const { mount: attach } = await loadScene();
         if (live) {
-          scene.current = attach(
-            node,
-            latest.current.mix,
-            () => latest.current.desk,
-            setHint,
-            error
-          );
+          // Let module evaluation finish before acquiring the WebGL context.
+          pending = requestAnimationFrame(() => {
+            try {
+              scene.current = attach(
+                node,
+                latest.current.mix,
+                () => latest.current.desk,
+                setHint,
+                error
+              );
+            } catch {
+              error();
+            }
+          });
         }
       } catch {
         error();
@@ -223,6 +231,7 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
     init();
     return () => {
       live = false;
+      cancelAnimationFrame(pending);
       scene.current?.dispose();
       scene.current = null;
     };

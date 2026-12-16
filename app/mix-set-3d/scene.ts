@@ -275,7 +275,7 @@ export const mount = (
     }
     hardware = makeHardware(root, mix, read, canvas, draw);
     for (let i = 0; i < mix.strips.length; i += 1) {
-      if (i % 3 === 0) {
+      if (i === 0 || i % 3 === 1) {
         // oxlint-disable-next-line no-await-in-loop -- yield to input between batches of strips
         await frame();
       }
