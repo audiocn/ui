@@ -7,6 +7,7 @@ import {
   SpeakerHighIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
+import Image from "next/image";
 import { useMemo } from "react";
 import type { ComponentType } from "react";
 
@@ -87,6 +88,7 @@ import {
   TracksPreview,
   VolumePreview,
 } from "./control-previews";
+import deskFrame from "./mixing-desk.webp";
 
 import styles from "./social-card.module.css";
 
@@ -374,6 +376,11 @@ const BlocksPreview = () => (
   </div>
 );
 
+// A real frame from the production desk; the card's <figcaption> carries its alt.
+const DeskPreview = () => (
+  <Image alt="" loading="eager" src={deskFrame} unoptimized />
+);
+
 const TempoPreview = () => <TempoControl defaultValue={120} size="lg" />;
 
 const previews: Record<SocialPreviewName, ComponentType> = {
@@ -388,12 +395,14 @@ const previews: Record<SocialPreviewName, ComponentType> = {
   faders: FadersPreview,
   home: HomePreview,
   knobs: KnobsTile,
+  labs: DeskPreview,
   lcd: LcdPreview,
   "lcd-meter": LcdMeterPreview,
   "live-waveform": LivePreview,
   meters: MeterPreview,
   "mic-setup": MicSetupPreview,
   mixer: MixerPreview,
+  "mixing-desk": DeskPreview,
   "music-player": MusicPlayerPreview,
   pads: PadsPreview,
   pan: PanPreview,

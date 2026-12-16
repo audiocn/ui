@@ -246,5 +246,13 @@
   "/docs/blocks/mix-set": {
     "alt": "Mix Set — audiocn: a five-channel mixer with meters, faders and mute and solo controls.",
     "url": "/og/blocks-mix-set-e7f0eb7606bb.png"
+  },
+  "/labs": {
+    "alt": "audiocn Labs: close-up of the 3D mixing desk, with the Kanal (Fable) display, VU meters, intensity knob and transport above lit channel meters.",
+    "url": "/og/labs-d38059cc02d7.png"
+  },
+  "/labs/mixing-desk": {
+    "alt": "The audiocn 3D mixing desk mid-mix: ten channel strips with faders at different levels, lit green meters, a master section and a display reading Kanal (Fable).",
+    "url": "/og/labs-mixing-desk-2829340e0feb.png"
   }
 }
