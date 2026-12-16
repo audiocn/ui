@@ -83,6 +83,15 @@ const playFrom = async (block: Locator, seconds: number) => {
     }, seconds);
 };
 
+/** The titles of the strips on screen, in order, without the master. */
+const stripTitles = (block: Locator) =>
+  block.locator('[role="meter"]').evaluateAll((meters) =>
+    meters
+      .map((meter) => meter.getAttribute("aria-label") ?? "")
+      .filter((label) => label !== "Master level")
+      .map((label) => label.replace(/ level$/u, ""))
+  );
+
 /** The highest reading each visible meter shows over `ms`. */
 const samplePeaks = async (page: Page, block: Locator, ms: number) => {
   const peaks = new Map<string, number>();
@@ -197,12 +206,16 @@ test("every mix set control is reachable by keyboard", async ({ page }) => {
     expect(reached, name).toContain(name);
   }
   // Space plays from a fader and pauses again; the block owns the key.
-  const fader = block.getByRole("slider", { name: "Sub volume" });
-  await fader.focus();
+  await block.getByRole("slider", { name: "Sub volume" }).focus();
   await page.keyboard.press("Space");
   await expect(block.getByRole("button", { name: "Pause" })).toBeVisible({
     timeout: 30_000,
   });
+  // A busy machine may get layer strips instead, so carry on from the first strip
+  // on screen now.
+  const [first] = await stripTitles(block);
+  const fader = block.getByRole("slider", { name: `${first} volume` });
+  await fader.focus();
   await page.keyboard.press("Space");
   await expect(block.getByRole("button", { name: "Play" })).toBeVisible();
   // Home belongs to the focused fader: it moves the fader to silence (its
@@ -274,18 +287,26 @@ test.describe("with real audio", () => {
     expect(errors).toEqual([]);
   });
 
+  // The block picks its layout from this machine's speed, so a busy machine can get
+  // four layer strips instead of ten: these tests use whichever strips it shows.
   test("muting a strip flattens its meter while the others play", async ({
     page,
   }) => {
     const { errors } = await watch(page);
     const block = await openMixSet(page);
     await playFrom(block, ALL_TRACKS_FROM);
-    await block.getByRole("button", { name: "Mute Kick" }).click();
+    const [first, ...others] = await stripTitles(block);
+    await block.getByRole("button", { name: `Mute ${first}` }).click();
     // Let the meter fall past its hold before reading.
     await page.waitForTimeout(METER_FALL_MS);
     const peaks = await samplePeaks(page, block, 1200);
-    expect(peaks.get("Kick level")).toBeLessThanOrEqual(SILENT_DB + 1);
-    expect(peaks.get("Snare level")).toBeGreaterThan(SILENT_DB + 10);
+    expect(peaks.get(`${first} level`)).toBeLessThanOrEqual(SILENT_DB + 1);
+    if (others.length > 0) {
+      const loudest = Math.max(
+        ...others.map((title) => peaks.get(`${title} level`) ?? SILENT_DB)
+      );
+      expect(loudest).toBeGreaterThan(SILENT_DB + 10);
+    }
     expect(errors).toEqual([]);
   });
 
@@ -293,17 +314,20 @@ test.describe("with real audio", () => {
     const { errors } = await watch(page);
     const block = await openMixSet(page);
     await playFrom(block, ALL_TRACKS_FROM);
-    await block.getByRole("button", { name: "Solo Seq" }).click();
+    const [first, ...others] = await stripTitles(block);
+    test.skip(others.length === 0, "One strip: nothing else to silence.");
+    await block.getByRole("button", { name: `Solo ${first}` }).click();
     await page.waitForTimeout(METER_FALL_MS);
     const peaks = await samplePeaks(page, block, 1200);
-    expect(peaks.get("Seq level")).toBeGreaterThan(SILENT_DB + 10);
-    for (const other of ["Sub level", "Kick level", "Snare level"]) {
-      expect(peaks.get(other), other).toBeLessThanOrEqual(SILENT_DB + 1);
+    expect(peaks.get(`${first} level`)).toBeGreaterThan(SILENT_DB + 10);
+    for (const title of others) {
+      expect(peaks.get(`${title} level`), title).toBeLessThanOrEqual(
+        SILENT_DB + 1
+      );
     }
-    await expect(block.locator('[data-strip="kick"]')).toHaveAttribute(
-      "data-dimmed",
-      ""
-    );
+    await expect(
+      block.getByRole("group", { exact: true, name: others[0] })
+    ).toHaveAttribute("data-dimmed", "");
     expect(errors).toEqual([]);
   });
 
