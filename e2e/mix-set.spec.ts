@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { parseWalzerSong } from "../lib/walzer/song";
 import { layoutScores } from "../lib/walzer/stems";
@@ -18,6 +18,8 @@ const URL = "/docs/blocks/mix-set";
 const ALL_TRACKS_FROM = 52.6;
 const ALL_TRACKS_SECONDS = 2.7;
 const SILENT_DB = -60;
+/** Long enough for a meter's peak hold and fall to clear. */
+const METER_FALL_MS = 2500;
 
 /** Vercel Analytics' script exists only on Vercel, as in site.spec.ts. */
 const fromVercel = (url: string) => url.includes("/_vercel/");
@@ -62,6 +64,61 @@ const openMixSet = async (page: Page) => {
   await expect(block.getByRole("button", { name: "Play" })).toBeVisible();
   return block;
 };
+
+/** Presses Play, waits for sound, and jumps to `seconds`. */
+const playFrom = async (block: Locator, seconds: number) => {
+  await block.getByRole("button", { name: "Play" }).click();
+  await expect(block.getByRole("button", { name: "Pause" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await block
+    .getByRole("slider", { name: "Song position" })
+    .evaluate((input, to) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set;
+      setter?.call(input, String(to));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, seconds);
+};
+
+/** The highest reading each visible meter shows over `ms`. */
+const samplePeaks = async (page: Page, block: Locator, ms: number) => {
+  const peaks = new Map<string, number>();
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop
+    const levels = await block
+      .locator('[role="meter"]')
+      .evaluateAll((elements) =>
+        elements.map((element) => [
+          element.getAttribute("aria-label") ?? "",
+          Number(element.getAttribute("aria-valuenow")),
+        ])
+      );
+    for (const [label, db] of levels as [string, number][]) {
+      peaks.set(label, Math.max(peaks.get(label) ?? SILENT_DB, db));
+    }
+    // oxlint-disable-next-line no-await-in-loop
+    await page.waitForTimeout(100);
+  }
+  return peaks;
+};
+
+test("the mix set fits a phone without sideways scrolling", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 800, width: 360 });
+  const block = await openMixSet(page);
+  await expect(block.getByRole("button", { name: "Play" })).toBeVisible();
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
 
 test("the mix set loads no audio until Play", async ({ page }) => {
   const { errors, walzer } = await watch(page);
@@ -217,6 +274,39 @@ test.describe("with real audio", () => {
     expect(errors).toEqual([]);
   });
 
+  test("muting a strip flattens its meter while the others play", async ({
+    page,
+  }) => {
+    const { errors } = await watch(page);
+    const block = await openMixSet(page);
+    await playFrom(block, ALL_TRACKS_FROM);
+    await block.getByRole("button", { name: "Mute Kick" }).click();
+    // Let the meter fall past its hold before reading.
+    await page.waitForTimeout(METER_FALL_MS);
+    const peaks = await samplePeaks(page, block, 1200);
+    expect(peaks.get("Kick level")).toBeLessThanOrEqual(SILENT_DB + 1);
+    expect(peaks.get("Snare level")).toBeGreaterThan(SILENT_DB + 10);
+    expect(errors).toEqual([]);
+  });
+
+  test("soloing a strip silences and dims the others", async ({ page }) => {
+    const { errors } = await watch(page);
+    const block = await openMixSet(page);
+    await playFrom(block, ALL_TRACKS_FROM);
+    await block.getByRole("button", { name: "Solo Seq" }).click();
+    await page.waitForTimeout(METER_FALL_MS);
+    const peaks = await samplePeaks(page, block, 1200);
+    expect(peaks.get("Seq level")).toBeGreaterThan(SILENT_DB + 10);
+    for (const other of ["Sub level", "Kick level", "Snare level"]) {
+      expect(peaks.get(other), other).toBeLessThanOrEqual(SILENT_DB + 1);
+    }
+    await expect(block.locator('[data-strip="kick"]')).toHaveAttribute(
+      "data-dimmed",
+      ""
+    );
+    expect(errors).toEqual([]);
+  });
+
   test("the stems sum to the single mix, sample for sample", async ({
     page,
   }) => {
@@ -313,12 +403,17 @@ test.describe("with real audio", () => {
             split.connect(merger, 0, 2 * index);
             split.connect(merger, 1, 2 * index + 1);
           }
-          send({ seconds: from, type: "seek" });
+          // Play, then seek: the seek's position report says the worklet has taken
+          // both, so the render starts on the target.
+          const sought = Promise.withResolvers<boolean>();
+          node.port.addEventListener("message", ({ data }) => {
+            if (data.type === "position") {
+              sought.resolve(true);
+            }
+          });
           send({ type: "play" });
-          // Let the worklet take the seek and play before the render starts.
-          const settled = Promise.withResolvers<boolean>();
-          setTimeout(settled.resolve, 100);
-          await settled.promise;
+          send({ seconds: from, type: "seek" });
+          await sought.promise;
           const buffer = await context.startRendering();
           return Array.from({ length: 2 * outputs }, (_, channel) =>
             buffer.getChannelData(channel)
