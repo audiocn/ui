@@ -7,7 +7,7 @@
 // own output, so audiocn can give every track a real strip, fader and meter.
 //
 // Messages in: load, play, pause, seek, intensity, dispose.
-// Messages out: ready, position, paused, error.
+// Messages out: ready, position, error.
 
 // A worklet's MessagePort has no target origin, unlike `window`.
 /* oxlint-disable unicorn/require-post-message-target-origin */
@@ -158,8 +158,28 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
 
   createLayout(scores) {
     const records = [];
-    for (const json of scores) {
-      records.push(this.create(json, records[0]?.handle ?? 0));
+    try {
+      for (const json of scores) {
+        records.push(this.create(json, records[0]?.handle ?? 0));
+      }
+    } catch (error) {
+      this.destroy(records);
+      throw error;
+    }
+    return records;
+  }
+
+  // Fresh engines for `scores`, each sharing the samples and rooms of the engine at
+  // the same index in `sources`. Nothing is left behind if one fails.
+  cloneLayout(scores, sources) {
+    const records = [];
+    try {
+      for (let index = 0; index < scores.length; index += 1) {
+        records.push(this.create(scores[index], sources[index].handle));
+      }
+    } catch (error) {
+      this.destroy(records);
+      throw error;
     }
     return records;
   }
@@ -170,14 +190,20 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
     }
   }
 
+  destroyRetiring() {
+    for (const { record } of this.retiring) {
+      this.engine.music_destroy(record.handle);
+    }
+    this.retiring = [];
+  }
+
   destroyAll() {
     if (!this.engine) {
       return;
     }
     this.destroy(this.active);
-    this.destroy(this.retiring.map(({ record }) => record));
+    this.destroyRetiring();
     this.active = [];
-    this.retiring = [];
   }
 
   // Renders `seconds` of a layout from `from` into scratch memory and returns its cost
@@ -219,15 +245,16 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
     const order = data.layout === "auto" ? data.order : [data.layout];
     const costs = {};
     let chosen = order.at(-1);
+    let active = null;
     for (const layout of order) {
       const scores = data.layouts[layout];
       const records = this.createLayout(scores);
       this.loopFrames =
         this.engine.music_loop_seconds(records[0].handle) * sampleRate;
-      const isLast = layout === order.at(-1);
-      if (data.layout !== "auto" || isLast) {
-        this.destroy(records);
+      if (layout === order.at(-1)) {
+        // A forced layout, or the last resort: play these engines as they are.
         chosen = layout;
+        active = records;
         break;
       }
       costs[layout] = this.measure(
@@ -235,15 +262,21 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
         data.calibrateFrom,
         data.calibrateSeconds
       );
-      this.destroy(records);
       if (costs[layout] <= data.budget) {
+        // The timed engines have moved on; fresh ones at the start of the loop share
+        // their samples and rooms, so nothing is loaded twice.
         chosen = layout;
+        try {
+          active = this.cloneLayout(scores, records);
+        } finally {
+          this.destroy(records);
+        }
         break;
       }
+      this.destroy(records);
     }
-    // Fresh engines, at the start of the loop, for the layout that fits.
     this.scores = data.layouts[chosen];
-    this.active = this.createLayout(this.scores);
+    this.active = active;
     this.blocks = 0;
     this.port.postMessage({
       costs,
@@ -271,7 +304,7 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
   // A fresh copy of every stem starts at the target, picking up the notes sounding
   // there; the old engines fade out on the same outputs.
   seek(seconds) {
-    if (!this.engine || this.active.length === 0) {
+    if (!(this.engine && this.active.length > 0 && Number.isFinite(seconds))) {
       return;
     }
     const within = Math.max(
@@ -281,13 +314,14 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
     // Never into the first pass, so notes that ring across the wrap are picked up too.
     const pass = Math.max(1, this.where().loop);
     const frame = Math.round(pass * this.loopFrames) + within;
-    const next = [];
-    for (const [index, json] of this.scores.entries()) {
-      next.push(this.create(json, this.active[index].handle));
-    }
+    // At most one set of engines fades out: an earlier seek's set goes at once, so
+    // a burst of seeks never piles engines up on the audio thread.
+    this.destroyRetiring();
+    const next = this.cloneLayout(this.scores, this.active);
     if (this.running) {
       const fade = 1 / (SEEK_FADE_SECONDS * sampleRate);
-      for (const [output, record] of this.active.entries()) {
+      for (let output = 0; output < this.active.length; output += 1) {
+        const record = this.active[output];
         record.fade = fade;
         this.retiring.push({ output, record });
       }
@@ -360,11 +394,14 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
     this.gate = gate;
     if (gate === 0 && this.gateTarget === 0) {
       this.running = false;
-      this.port.postMessage({ type: "paused" });
+      // Engines still fading after a seek would otherwise sound on resume.
+      this.destroyRetiring();
       this.report();
     }
   }
 
+  // Runs on the audio thread every 128 frames. Plain loops over arrays and in-place
+  // updates only (no .entries() pairs, no .filter() copies), so it allocates nothing.
   process(_inputs, outputs) {
     if (this.disposed) {
       return false;
@@ -374,27 +411,32 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
         channel.fill(0);
       }
     }
-    if (!(this.running && this.engine && this.active.length > 0)) {
+    const first = outputs[0]?.[0];
+    if (!(first && this.running && this.engine && this.active.length > 0)) {
       return true;
     }
-    const frames = outputs[0][0].length;
-    for (const [index, record] of this.active.entries()) {
+    const frames = first.length;
+    for (let index = 0; index < this.active.length; index += 1) {
       const out = outputs[index];
       if (out?.length) {
-        this.render(record, out, frames);
+        this.render(this.active[index], out, frames);
       }
     }
     if (this.retiring.length > 0) {
-      for (const { output, record } of this.retiring) {
-        this.render(record, outputs[output], frames);
-      }
-      this.retiring = this.retiring.filter(({ record }) => {
-        if (record.gain > 0) {
-          return true;
+      let kept = 0;
+      for (const entry of this.retiring) {
+        const out = outputs[entry.output];
+        if (out?.length) {
+          this.render(entry.record, out, frames);
         }
-        this.engine.music_destroy(record.handle);
-        return false;
-      });
+        if (entry.record.gain > 0) {
+          this.retiring[kept] = entry;
+          kept += 1;
+        } else {
+          this.engine.music_destroy(entry.record.handle);
+        }
+      }
+      this.retiring.length = kept;
     }
     this.applyGate(outputs, frames);
     this.blocks += 1;
