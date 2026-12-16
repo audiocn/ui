@@ -145,3 +145,51 @@ export const bindings = (mix: MixSet, mixer: Mixer) => ({
   }),
 });
 export type Bindings = ReturnType<typeof bindings>;
+
+// A drag cannot arm or complete a double-click, even if it returns to its origin.
+type Contact = Pick<
+  PointerEvent,
+  "clientX" | "clientY" | "timeStamp" | "pointerType"
+>;
+const nearby = (a: Contact, b: Contact) =>
+  a.pointerType === b.pointerType &&
+  Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) < 5;
+
+export const clicks = <T>() => {
+  let first: { target: T; at: Contact } | undefined;
+  let start: Contact | undefined;
+  const cancel = () => {
+    first = undefined;
+    start = undefined;
+  };
+  return {
+    cancel,
+    down: (event: Contact) => {
+      start = event;
+    },
+    move: (event: Contact) => {
+      if (start && !nearby(start, event)) {
+        cancel();
+      }
+      return !start;
+    },
+    up: (target: T, event: Contact) => {
+      if (
+        !start ||
+        !nearby(start, event) ||
+        event.timeStamp - start.timeStamp > 250
+      ) {
+        cancel();
+        return false;
+      }
+      const reset =
+        first !== undefined &&
+        first.target === target &&
+        nearby(first.at, start) &&
+        start.timeStamp - first.at.timeStamp < 350;
+      start = undefined;
+      first = reset ? undefined : { at: event, target };
+      return Boolean(reset);
+    },
+  };
+};
