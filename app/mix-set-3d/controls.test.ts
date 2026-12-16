@@ -11,6 +11,7 @@ import {
   shortcut,
 } from "./controls";
 
+const key = (value: string) => new KeyboardEvent("keydown", { key: value });
 describe("desk gestures", () => {
   it("tracks the audio law through silence, unity and headroom", () => {
     expect(faderDb(-1)).toBe(-Infinity);
@@ -33,7 +34,6 @@ describe("desk gestures", () => {
     expect(seekTime(1)).toBeCloseTo(KANAL_FABLE.seconds - 60 / 104);
   });
   it("preserves focused keyboard controls and bar shortcuts", () => {
-    const key = (value: string) => new KeyboardEvent("keydown", { key: value });
     const slider = document.createElement("input");
     slider.type = "range";
     expect(shortcut(key("Home"), slider)).toBeNull();

@@ -62,7 +62,7 @@ const volume = (
   set: Range["set"],
   reset = 0
 ): Range => ({
-  label: name + " volume",
+  label: `${name} volume`,
   max: 6,
   min: -60,
   reset,
@@ -85,7 +85,7 @@ export const bindings = (mix: MixSet, mixer: Mixer) => ({
     reset: 0.7,
     set: mix.setIntensity,
     step: 0.01,
-    text: Math.round(mix.intensity * 100) + "%",
+    text: `${Math.round(mix.intensity * 100)}%`,
     value: mix.intensity,
   },
   master: volume("Master", mixer.master.gainDb, mixer.setMasterGain, headroom),
@@ -114,28 +114,30 @@ export const bindings = (mix: MixSet, mixer: Mixer) => ({
   stop: button("Back to start", mix.stop),
   strips: mix.strips.map(({ id, title }) => {
     const channel = mixer.channel(id);
-    if (!channel) throw new Error("Missing channel " + id);
+    if (!channel) {
+      throw new Error(`Missing channel ${id}`);
+    }
     const { pan, gainDb, muted, solo } = channel;
     return {
-      id,
-      title,
       dim: mix.isDimmed(id),
       gain: volume(title, gainDb, (value) => mixer.setGain(id, value)),
+      id,
+      mute: button(`Mute ${title}`, () => mixer.setMuted(id, !muted), muted),
       pan: {
-        label: title + " pan",
-        value: pan,
-        min: -1,
+        label: `${title} pan`,
         max: 1,
-        step: 0.05,
+        min: -1,
         reset: 0,
         set: (value: number) => mixer.setPan(id, value),
+        step: 0.05,
         text:
           pan === 0
             ? "Center"
-            : Math.abs(Math.round(pan * 100)) + "% " + (pan < 0 ? "L" : "R"),
+            : `${Math.abs(Math.round(pan * 100))}% ${pan < 0 ? "L" : "R"}`,
+        value: pan,
       },
-      mute: button("Mute " + title, () => mixer.setMuted(id, !muted), muted),
-      solo: button("Solo " + title, () => mixer.setSolo(id, !solo), solo),
+      solo: button(`Solo ${title}`, () => mixer.setSolo(id, !solo), solo),
+      title,
     };
   }),
 });
