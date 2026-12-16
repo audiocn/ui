@@ -39,10 +39,12 @@ const CHANNELS = [0, 1];
 export interface MixSetMasterProps {
   mixer: Mixer;
   meter: FrameSource<MeterFrame>;
+  /** Where a double-click puts the fader: the mix set's starting headroom. */
+  resetDb: number;
 }
 
 /** The song's master: its compressor and limiter, then this fader and meter. */
-export const MixSetMaster = ({ mixer, meter }: MixSetMasterProps) => (
+export const MixSetMaster = ({ mixer, meter, resetDb }: MixSetMasterProps) => (
   <ChannelStrip data-strip="master" muted={mixer.master.muted} variant="master">
     <ChannelStripHeader>
       <ChannelStripIcon>
@@ -74,6 +76,7 @@ export const MixSetMaster = ({ mixer, meter }: MixSetMasterProps) => (
         max={6}
         min={-60}
         onValueChange={(value) => mixer.setMasterGain(value)}
+        resetValue={resetDb}
         silenceAtMin
         size="sm"
         taper="audio"

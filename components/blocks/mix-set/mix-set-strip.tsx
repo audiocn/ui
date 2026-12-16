@@ -30,6 +30,8 @@ export interface MixSetStripProps {
   description: string;
   mixer: Mixer;
   meter: FrameSource<MeterFrame>;
+  /** Silenced because another strip on screen is soloed. */
+  dimmed: boolean;
 }
 
 /** One engine output: a stereo meter fed by its own tap, fader, pan, mute and solo. */
@@ -39,6 +41,7 @@ export const MixSetStrip = ({
   description,
   mixer,
   meter,
+  dimmed,
 }: MixSetStripProps) => {
   const channel = mixer.channel(id);
   if (!channel) {
@@ -47,7 +50,7 @@ export const MixSetStrip = ({
   return (
     <ChannelStrip
       data-strip={id}
-      dimmed={mixer.isDimmed(id)}
+      dimmed={dimmed}
       muted={channel.muted}
       solo={channel.solo}
     >

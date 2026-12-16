@@ -14,13 +14,21 @@ import {
 } from "@/hooks/use-audio-context";
 import type { MixerState } from "@/hooks/use-mixer";
 import { createFrameRelay } from "@/lib/audio/frame-source";
-import type { FrameRelay } from "@/lib/audio/frame-source";
-import { clampIntensity, stepSeconds } from "@/lib/mix-set/controls";
-import type { MixSetSong } from "@/lib/mix-set/controls";
+import type { FrameSource } from "@/lib/audio/types";
+import {
+  clampIntensity,
+  initialLayout,
+  isStripDimmed,
+  scopeMixerState,
+  stepSeconds,
+  stripsFor,
+} from "@/lib/mix-set/controls";
+import type { MixSetSong, MixSetStripInfo } from "@/lib/mix-set/controls";
 import { createMixSetGraph, createMixSetMeters } from "@/lib/mix-set/graph";
 import type { MixSetGraph, MixSetMeters } from "@/lib/mix-set/graph";
 import type {
   EnginePosition,
+  LoadWalzerEngineOptions,
   loadWalzerEngine,
   WalzerEngine,
 } from "@/lib/walzer/engine-host";
@@ -51,8 +59,13 @@ export interface MixSet {
   error: string | null;
   /** The layout the engine chose; null until it loads. */
   layout: StemLayout | null;
+  /** The strips on screen: the engine's layout, or the one it will load. */
+  strips: MixSetStripInfo[];
+  /** Silenced only because another strip on screen is soloed. */
+  isDimmed: (id: string) => boolean;
   meters: MixSetMeters;
-  position: FrameRelay<EnginePosition>;
+  /** Hands a new subscriber the current position at once, even while paused. */
+  position: FrameSource<EnginePosition>;
   intensity: number;
   setIntensity: (value: number) => void;
   /** Starts loading the engine's code, without fetching any audio. */
@@ -107,6 +120,41 @@ const noopSubscribe = () => () => {
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "The song did not load.";
 
+interface LoadedMixSet {
+  engine: WalzerEngine;
+  graph: MixSetGraph;
+}
+
+/**
+ * Loads the engine and wires each of its outputs to a strip. On any failure, or if
+ * the load was cancelled meanwhile, everything it made is freed before it rejects.
+ */
+const loadMixSet = async (
+  context: AudioContext,
+  meters: MixSetMeters,
+  options: LoadWalzerEngineOptions & { signal: AbortSignal }
+): Promise<LoadedMixSet> => {
+  const host = await loadHost();
+  const engine = await host.loadWalzerEngine(context, options);
+  let graph: MixSetGraph | null = null;
+  try {
+    if (options.signal.aborted) {
+      throw new DOMException("The mix set load was cancelled.", "AbortError");
+    }
+    graph = createMixSetGraph(context, meters, {
+      master: engine.song.score.master,
+    });
+    for (const [index, output] of engine.outputs.entries()) {
+      graph.connectOutput(engine.node, index, output.id);
+    }
+  } catch (error) {
+    graph?.dispose();
+    engine.dispose();
+    throw error;
+  }
+  return { engine, graph };
+};
+
 /**
  * Runs the Walzer engine behind a mix set. Nothing is fetched and no AudioContext is
  * made until the first `play()`; a play that arrives while the engine loads is held
@@ -121,7 +169,7 @@ export const useMixSet = ({
 }: UseMixSetOptions): MixSet => {
   const provided = useProvidedAudioContext();
   const meters = useMemo(() => createMixSetMeters(), []);
-  const position = useMemo(() => createFrameRelay<EnginePosition>(), []);
+  const relay = useMemo(() => createFrameRelay<EnginePosition>(), []);
   const [engine, setEngine] = useState<WalzerEngine | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,8 +178,43 @@ export const useMixSet = ({
     clampIntensity(defaultIntensity)
   );
   const graphRef = useRef<MixSetGraph | null>(null);
+  const engineRef = useRef<WalzerEngine | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** True from the first Play until the load settles: one load at a time. */
+  const loadingRef = useRef(false);
   const playWhenReady = useRef(false);
+  /** Where to start once the engine loads, if the reader moved before Play. */
+  const pendingSeek = useRef<number | null>(null);
+
+  const shownLayout = engine?.layout ?? initialLayout(layout);
+  const strips = useMemo(
+    () => stripsFor(song, shownLayout),
+    [song, shownLayout]
+  );
+  // Only the strips on screen count: a solo left on a hidden strip must not
+  // silence the ones you can see.
+  const scoped = useMemo(
+    () =>
+      scopeMixerState(
+        mixerState,
+        strips.map(({ id }) => id)
+      ),
+    [mixerState, strips]
+  );
+
+  const position = useMemo<FrameSource<EnginePosition>>(
+    () => ({
+      subscribe: (listener) => {
+        const unsubscribe = relay.subscribe(listener);
+        const { current } = engineRef;
+        if (current) {
+          listener(current.currentPosition());
+        }
+        return unsubscribe;
+      },
+    }),
+    [relay]
+  );
 
   const engineStatus = useSyncExternalStore(
     engine?.subscribeStatus ?? noopSubscribe,
@@ -140,7 +223,7 @@ export const useMixSet = ({
   );
 
   let status: MixSetStatus = "idle";
-  if (error) {
+  if (error || engineStatus === "error") {
     status = "error";
   } else if (loading) {
     status = "loading";
@@ -150,9 +233,12 @@ export const useMixSet = ({
     status = started ? "paused" : "ready";
   }
 
+  // Runs when the engine arrives too, so edits made while it loaded are heard.
   useEffect(() => {
-    graphRef.current?.apply(mixerState);
-  }, [mixerState]);
+    if (engine) {
+      graphRef.current?.apply(scoped);
+    }
+  }, [engine, scoped]);
 
   useEffect(() => {
     engine?.setIntensity(intensity);
@@ -163,6 +249,7 @@ export const useMixSet = ({
       abortRef.current?.abort();
       graphRef.current?.dispose();
       graphRef.current = null;
+      engineRef.current = null;
     },
     []
   );
@@ -173,16 +260,20 @@ export const useMixSet = ({
     [engine]
   );
 
-  /** Loads the engine and wires its outputs to strips. Errors land in `error`. */
+  /** Loads the engine once; errors land in `error`. */
   const start = async (context: AudioContext) => {
+    if (loadingRef.current) {
+      return;
+    }
+    loadingRef.current = true;
+    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
     setError(null);
-    let loaded: WalzerEngine | null = null;
+    let loaded: LoadedMixSet | null = null;
     try {
-      const host = await loadHost();
-      loaded = await host.loadWalzerEngine(context, {
+      loaded = await loadMixSet(context, meters, {
         intensity,
         layout,
         signal: controller.signal,
@@ -192,28 +283,25 @@ export const useMixSet = ({
     } catch (loadError) {
       if (!controller.signal.aborted) {
         setError(messageOf(loadError));
-        setLoading(false);
       }
-      return;
     }
-    if (controller.signal.aborted) {
-      loaded.dispose();
-      return;
-    }
-    const graph = createMixSetGraph(context, meters, {
-      master: loaded.song.score.master,
-    });
-    for (const [index, output] of loaded.outputs.entries()) {
-      graph.connectOutput(loaded.node, index, output.id);
-    }
-    graph.apply(mixerState);
-    graphRef.current = graph;
-    position.setSource(loaded.position);
-    setEngine(loaded);
+    // Reached on every path: loadMixSet frees what it made and only ever rejects.
+    loadingRef.current = false;
     setLoading(false);
+    if (!loaded) {
+      return;
+    }
+    graphRef.current = loaded.graph;
+    engineRef.current = loaded.engine;
+    relay.setSource(loaded.engine.position);
+    setEngine(loaded.engine);
+    if (pendingSeek.current !== null) {
+      loaded.engine.seek(pendingSeek.current);
+      pendingSeek.current = null;
+    }
     if (playWhenReady.current) {
       playWhenReady.current = false;
-      loaded.play();
+      loaded.engine.play();
     }
   };
 
@@ -231,9 +319,7 @@ export const useMixSet = ({
       return;
     }
     playWhenReady.current = true;
-    if (!loading) {
-      start(context);
-    }
+    start(context);
   };
 
   const pause = () => {
@@ -242,12 +328,20 @@ export const useMixSet = ({
   };
 
   const seek = (seconds: number) => {
-    engine?.seek(seconds);
+    if (!Number.isFinite(seconds)) {
+      return;
+    }
+    if (engine) {
+      engine.seek(seconds);
+    } else {
+      pendingSeek.current = seconds;
+    }
   };
 
   return {
-    error,
+    error: error ?? engine?.getError() ?? null,
     intensity,
+    isDimmed: (id) => isStripDimmed(scoped, id),
     layout: engine?.layout ?? null,
     meters,
     pause,
@@ -260,14 +354,16 @@ export const useMixSet = ({
     setIntensity: (value) => setIntensity(clampIntensity(value)),
     status,
     stepBeats: (beats) => {
-      if (engine) {
-        seek(stepSeconds(engine.currentPosition().seconds, beats, song));
-      }
+      const from = engine
+        ? engine.currentPosition().seconds
+        : (pendingSeek.current ?? 0);
+      seek(stepSeconds(from, beats, song));
     },
     stop: () => {
       pause();
       seek(0);
     },
+    strips,
     toggle: () => (status === "playing" ? pause() : play()),
   };
 };

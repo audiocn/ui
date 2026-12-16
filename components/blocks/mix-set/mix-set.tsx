@@ -5,7 +5,6 @@
 // page is the showcase. See lib/walzer/README.md for the Walzer pin and licences.
 
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
-import Link from "next/link";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,11 +18,7 @@ import {
   MixerTitle,
 } from "@/components/ui/mixer";
 import { useMixer } from "@/hooks/use-mixer";
-import {
-  mixerChannelsFor,
-  shortcutFor,
-  stripsFor,
-} from "@/lib/mix-set/controls";
+import { mixerChannelsFor, shortcutFor } from "@/lib/mix-set/controls";
 import type { MixSetSong } from "@/lib/mix-set/controls";
 import { KANAL_FABLE } from "@/lib/mix-set/kanal-fable";
 import { cn } from "@/lib/utils";
@@ -35,6 +30,8 @@ import { MixSetTransport } from "./mix-set-transport";
 import { useMixSet } from "./use-mix-set";
 
 const MASTER_HEADROOM_DB = -2;
+/** Where public/walzer is served unless `base` says otherwise. */
+const DEFAULT_BASE = "/walzer/";
 
 export interface MixSetProps {
   /** The song and how its strips are named. Default Kanal (Fable). */
@@ -73,7 +70,7 @@ export const MixSet = ({
     mixerState: mixer.state,
     song,
   });
-  const strips = stripsFor(song, mixSet.layout ?? "stems");
+  const walzerBase = base ?? DEFAULT_BASE;
 
   const rootRef = useRef<HTMLElement>(null);
 
@@ -90,7 +87,13 @@ export const MixSet = ({
         tagName: target.tagName,
         type: target instanceof HTMLInputElement ? target.type : undefined,
       },
-      event
+      {
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        repeat: event.repeat,
+        shiftKey: event.shiftKey,
+      }
     );
     if (!action) {
       return;
@@ -153,9 +156,10 @@ export const MixSet = ({
           </MixerActions>
         </MixerHeader>
         <MixerChannels className="snap-x">
-          {strips.map((strip) => (
+          {mixSet.strips.map((strip) => (
             <MixSetStrip
               description={strip.description}
+              dimmed={mixSet.isDimmed(strip.id)}
               id={strip.id}
               key={strip.id}
               meter={mixSet.meters.strip(strip.id).meter}
@@ -166,7 +170,11 @@ export const MixSet = ({
         </MixerChannels>
         <MixerSeparator />
         <MixerMaster>
-          <MixSetMaster meter={mixSet.meters.master.meter} mixer={mixer} />
+          <MixSetMaster
+            meter={mixSet.meters.master.meter}
+            mixer={mixer}
+            resetDb={MASTER_HEADROOM_DB}
+          />
         </MixerMaster>
       </Mixer>
       <p className="text-muted-foreground text-xs">
@@ -174,36 +182,39 @@ export const MixSet = ({
         <a
           className="underline underline-offset-2"
           href="https://github.com/DominikScholz/walzer"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           target="_blank"
         >
           Walzer
         </a>{" "}
         by {song.credit.author} ({song.credit.license}). Engine notices,
         including ZzFX (MIT):{" "}
-        <Link
+        <a
           className="underline underline-offset-2"
-          href="/walzer/LICENSE.txt"
-          prefetch={false}
+          href={`${walzerBase}LICENSE.txt`}
+          rel="noopener noreferrer"
+          target="_blank"
         >
           licence
-        </Link>
+        </a>
         ,{" "}
-        <Link
+        <a
           className="underline underline-offset-2"
-          href="/walzer/THIRD_PARTY_NOTICES.txt"
-          prefetch={false}
+          href={`${walzerBase}THIRD_PARTY_NOTICES.txt`}
+          rel="noopener noreferrer"
+          target="_blank"
         >
           notices
-        </Link>
+        </a>
         . Samples CC0 and Unlicense:{" "}
-        <Link
+        <a
           className="underline underline-offset-2"
-          href="/walzer/audio/SOURCES.txt"
-          prefetch={false}
+          href={`${walzerBase}audio/SOURCES.txt`}
+          rel="noopener noreferrer"
+          target="_blank"
         >
           sources
-        </Link>
+        </a>
         . Space plays and pauses, Home goes back to the start, [ and ] step a
         bar.
       </p>

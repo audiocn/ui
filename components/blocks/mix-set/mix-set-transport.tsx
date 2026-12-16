@@ -7,7 +7,7 @@ import {
   SkipBackIcon,
 } from "@phosphor-icons/react";
 import { useRef } from "react";
-import type { ChangeEvent, PointerEvent } from "react";
+import type { ChangeEvent, KeyboardEvent, PointerEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -39,10 +39,19 @@ import type { StemLayout } from "@/lib/walzer/stems";
 
 import type { MixSet } from "./use-mix-set";
 
-const LAYOUT_LABELS: Record<StemLayout, string> = {
-  groups: "4 layers",
-  mix: "1 mix",
-  stems: "10 stems",
+const layoutLabel = (song: MixSetSong, layout: StemLayout | null): string => {
+  if (layout === "mix") {
+    return "1 mix";
+  }
+  if (layout === "groups") {
+    return `${song.layers.length} layers`;
+  }
+  return layout ? `${song.tracks.length} stems` : "Stems";
+};
+
+const PAGE_KEYS: Record<string, number | undefined> = {
+  PageDown: -1,
+  PageUp: 1,
 };
 
 const STATUS_LABELS: Record<MixSet["status"], string> = {
@@ -139,17 +148,54 @@ const PositionSlider = ({
     { target: inputRef }
   );
 
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (!dragging.current) {
-      mixSet.seek(Number(event.currentTarget.value));
+  const showFill = (seconds: number) => {
+    if (fillRef.current) {
+      const fraction = Math.min(1, seconds / song.seconds);
+      fillRef.current.style.transform = `scaleX(${fraction.toFixed(4)})`;
     }
   };
-  const handlePointerDown = () => {
+  /** Ends a drag. A release jumps to where the thumb is; a cancelled one does not. */
+  const endDrag = (input: HTMLInputElement, jump: boolean) => {
+    if (!dragging.current) {
+      return;
+    }
+    dragging.current = false;
+    // The next frame puts the thumb back on the playhead if nothing jumped.
+    beat.current = -1;
+    if (jump) {
+      mixSet.seek(Number(input.value));
+    }
+  };
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const seconds = Number(event.currentTarget.value);
+    if (dragging.current) {
+      showFill(seconds);
+    } else {
+      mixSet.seek(seconds);
+    }
+  };
+  const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
     dragging.current = true;
+    // Capture the pointer, so a release off the slider still ends the drag here.
+    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const handlePointerUp = (event: PointerEvent<HTMLInputElement>) => {
-    dragging.current = false;
-    mixSet.seek(Number(event.currentTarget.value));
+    endDrag(event.currentTarget, true);
+  };
+  const handlePointerCancel = (event: PointerEvent<HTMLInputElement>) => {
+    endDrag(event.currentTarget, false);
+  };
+  const handleLostPointerCapture = (event: PointerEvent<HTMLInputElement>) => {
+    endDrag(event.currentTarget, true);
+  };
+  // Page Up and Page Down step a bar; the browser's own step is a tenth of the song.
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const direction = PAGE_KEYS[event.key];
+    if (direction) {
+      event.preventDefault();
+      mixSet.stepBeats(direction * song.beatsPerBar);
+    }
   };
 
   return (
@@ -176,6 +222,9 @@ const PositionSlider = ({
         max={song.seconds - step}
         min={0}
         onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onLostPointerCapture={handleLostPointerCapture}
+        onPointerCancel={handlePointerCancel}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         ref={inputRef}
@@ -249,7 +298,7 @@ export const MixSetTransport = ({
           <LcdDisplayRow>
             <LcdDisplayLabel>{song.bpm} bpm</LcdDisplayLabel>
             <LcdDisplayValue>
-              {mixSet.layout ? LAYOUT_LABELS[mixSet.layout] : "Stems"}
+              {layoutLabel(song, mixSet.layout)}
             </LcdDisplayValue>
           </LcdDisplayRow>
         </LcdDisplay>
