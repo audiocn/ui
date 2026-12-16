@@ -1,0 +1,250 @@
+:global(body):has(.studio) {
+  overflow: hidden;
+}
+:global(body):has(.studio) > footer {
+  display: none;
+}
+.studio {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(
+    ellipse at 38% 30%,
+    #303336,
+    #121416 61%,
+    #090a0d
+  );
+  color: #e8e7e2;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  color-scheme: dark;
+  --accent: #ff763d;
+}
+.studio button,
+.studio summary {
+  cursor: pointer;
+  border: 1px solid #ffffff29;
+  background: #222428;
+  border-radius: 6px;
+  padding: 9px 16px;
+}
+.studio button:hover,
+.studio summary:hover,
+.studio button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.studio :focus-visible {
+  outline: 2px solid var(--accent);
+}
+.studio canvas:focus {
+  outline: none;
+}
+.studio a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.landing {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.landing h1 {
+  font:
+    600 clamp(38px, 8vw, 108px)/1.1 var(--font-heading),
+    sans-serif;
+  letter-spacing: -0.063em;
+  margin-bottom: 32px;
+}
+.landing p {
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #ff995f;
+}
+.landing button {
+  color: #141313;
+  background: var(--accent);
+  font-weight: 700;
+  font-size: 18px;
+  border: 0;
+  padding: 16px 31px;
+}
+.landing button:hover {
+  background: #ff9859;
+  color: black;
+}
+.landing button span {
+  margin-left: 40px;
+}
+.landing small {
+  color: #b6b5b3;
+}
+.mark {
+  height: 92px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.mark i {
+  height: var(--height);
+  width: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 16px #fc632649;
+}
+.header,
+.credit,
+.readout,
+.tools {
+  display: flex;
+  align-items: center;
+}
+.header,
+.credit {
+  padding: 14px 3vw;
+  gap: 18px;
+  justify-content: space-between;
+}
+.header {
+  background: #08090aa3;
+  border-bottom: 1px solid #ffffff14;
+}
+.readout {
+  gap: clamp(20px, 5vw, 110px);
+  font-size: clamp(14px, 1.3vw, 22px);
+  line-height: 1.35;
+}
+.readout small {
+  display: block;
+  color: #a6adb5;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.readout b {
+  font-weight: 500;
+  color: var(--accent);
+  text-transform: capitalize;
+}
+.readout b[data-state="playing"] {
+  color: #6afac2;
+}
+.readout span {
+  color: #ff945f;
+}
+.credit {
+  font-size: 11px;
+  color: #b1b2b4;
+}
+.stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.stage output,
+.tools {
+  position: absolute;
+  bottom: 3px;
+  background: #141517f2;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.stage output {
+  padding: 7px 12px;
+  pointer-events: none;
+}
+.tools {
+  right: 3vw;
+}
+.tools button {
+  padding: 5px 12px;
+}
+.controls {
+  margin-left: auto;
+  position: relative;
+  z-index: 3;
+}
+.controls section {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 12px);
+  width: min(380px, 94vw);
+  max-height: 70dvh;
+  overflow: auto;
+  background: #181b1e;
+  border: 1px solid #555;
+  padding: 18px;
+  border-radius: 9px;
+}
+.controls fieldset {
+  margin-top: 16px;
+  border-top: 1px solid #56585d;
+}
+.controls legend {
+  color: var(--accent);
+  padding-right: 10px;
+}
+.controls label {
+  display: grid;
+  grid-template-columns: 1fr 30% 6em;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+}
+.controls input {
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.controls button {
+  margin-right: 8px;
+  padding: 5px 10px;
+}
+@media (max-width: 850px), (max-height: 550px) {
+  .header,
+  .credit {
+    padding: 6px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .readout {
+    gap: 12px;
+    flex: 1;
+    justify-content: space-between;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .readout small {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+  .header button,
+  .header summary {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .credit {
+    font-size: 10px;
+  }
+  .controls section {
+    position: fixed;
+    right: 3vw;
+    top: 100px;
+  }
+  .stage output {
+    left: 10px;
+    font-size: 10px;
+  }
+}
