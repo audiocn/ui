@@ -47,6 +47,13 @@ export const createFakeAudioContext = () => {
       getFloatTimeDomainData: vi.fn(),
       smoothingTimeConstant: 0,
     }),
+    createBiquadFilter: () => ({
+      ...fakeNode(),
+      Q: fakeParam(1),
+      frequency: fakeParam(350),
+      gain: fakeParam(0),
+      type: "lowpass" as BiquadFilterType,
+    }),
     createBuffer: vi.fn(
       (_channels: number, length: number, sampleRate: number) =>
         fakeBuffer(length, sampleRate)
@@ -57,6 +64,14 @@ export const createFakeAudioContext = () => {
       return source;
     },
     createChannelSplitter: () => fakeNode(),
+    createDynamicsCompressor: () => ({
+      ...fakeNode(),
+      attack: fakeParam(0.003),
+      knee: fakeParam(30),
+      ratio: fakeParam(12),
+      release: fakeParam(0.25),
+      threshold: fakeParam(-24),
+    }),
     createGain: () => {
       const gain = fakeGain();
       gains.push(gain);
@@ -68,6 +83,7 @@ export const createFakeAudioContext = () => {
       stream: { id: "destination" },
     }),
     createMediaStreamSource: vi.fn(() => fakeNode()),
+    createStereoPanner: () => ({ ...fakeNode(), pan: fakeParam(0) }),
     get currentTime() {
       return clock.now;
     },

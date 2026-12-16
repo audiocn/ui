@@ -53,6 +53,8 @@ export interface WalzerEngine {
   readonly costs: Partial<Record<StemLayout, number>>;
   readonly node: AudioWorkletNode;
   readonly position: FrameSource<EnginePosition>;
+  /** The position now, without subscribing. */
+  currentPosition: () => EnginePosition;
   getStatus: () => EngineStatus;
   subscribeStatus: (listener: () => void) => () => void;
   play: () => void;
@@ -358,18 +360,20 @@ export const loadWalzerEngine = async (
     detach();
     throw error;
   }
-  position = createPositionSource(
+  const clock = createPositionSource(
     () => context.currentTime,
     message.loopSeconds || song.seconds
   );
+  position = clock;
 
   return {
     costs: message.costs,
+    currentPosition: () => ({ ...clock.read() }),
     dispose: () => {
       send(node.port, { type: "dispose" });
       detach();
       node.disconnect();
-      position?.stop();
+      clock.stop();
       setStatus("disposed");
     },
     getStatus: () => status,
@@ -383,7 +387,7 @@ export const loadWalzerEngine = async (
       send(node.port, { type: "play" });
       setStatus("playing");
     },
-    position: position.source,
+    position: clock.source,
     seek: (seconds: number) => {
       send(node.port, { seconds, type: "seek" });
     },
