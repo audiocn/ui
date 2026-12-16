@@ -19,4 +19,5 @@ const collectPages = (dir: string, prefix = "/docs"): string[] =>
 export const docsPages = collectPages(
   path.join(process.cwd(), "content/docs")
 ).toSorted();
-export const publicPages = ["/", "/contributors", ...docsPages];
+export const labsPages = ["/labs", "/labs/mixing-desk"];
+export const publicPages = ["/", "/contributors", ...labsPages, ...docsPages];

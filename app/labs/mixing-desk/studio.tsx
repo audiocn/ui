@@ -348,26 +348,31 @@ const Session = ({ reset }: { reset: () => void }) => {
             {mix.error ?? (ready ? "Lighting the desk…" : "Loading Kanal…")}
           </p>
         ) : null}
-        <div className={styles.tools}>
-          <button
-            type="button"
-            aria-label="Zoom out"
-            onClick={() => scene.current?.zoom(-1)}
-          >
-            −
-          </button>
-          <button type="button" onClick={() => scene.current?.zoom(0)}>
-            Fit
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            onClick={() => scene.current?.zoom(1)}
-          >
-            +
-          </button>
-        </div>
-        <output ref={output} />
+        {/* The pan/zoom hint and zoom buttons have nothing to act on without a desk. */}
+        {ready ? (
+          <>
+            <div className={styles.tools}>
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => scene.current?.zoom(-1)}
+              >
+                −
+              </button>
+              <button type="button" onClick={() => scene.current?.zoom(0)}>
+                Fit
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => scene.current?.zoom(1)}
+              >
+                +
+              </button>
+            </div>
+            <output ref={output} />
+          </>
+        ) : null}
       </div>
     </>
   );

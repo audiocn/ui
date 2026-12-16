@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Labs" };
+import { getPageMetadata } from "@/lib/social-metadata";
+
+export const metadata: Metadata = getPageMetadata({
+  description:
+    "Experimental audio tools from audiocn. Try the 3D mixing desk and mix Walzer’s Kanal (Fable) live in your browser.",
+  pathname: "/labs",
+  title: "Labs",
+});
 
 const Labs = () => (
   <main className="mx-auto w-full max-w-3xl px-6 py-16">
