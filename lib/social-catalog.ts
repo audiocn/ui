@@ -73,7 +73,6 @@ const labsCards: SocialCardDefinition[] = [
     alt: "The audiocn 3D mixing desk mid-mix: ten channel strips with faders at different levels, lit green meters, a master section and a display reading Kanal (Fable).",
     caption: "Mix Walzer’s Kanal (Fable) live in your browser.",
     category: "audiocn Labs / WebGL",
-    footer: "MUSIC: WALZER — KANAL (FABLE)",
     id: "labs-mixing-desk",
     label: "LABS · EXPERIMENTAL",
     layout: "wide",

@@ -237,7 +237,8 @@ test("each Labs page shares its own desk capture and credits Walzer", async ({
     expect(image.status()).toBe(200);
     // eslint-disable-next-line no-await-in-loop
     const bytes = await image.body();
-    expect(bytes.length).toBeLessThan(300_000);
+    // A full-colour 3D render as Chrome encodes it (~430 KB), well inside OG limits.
+    expect(bytes.length).toBeLessThan(600_000);
   }
   expect(imageUrls.size).toBe(2);
   const sitemapResponse = await request.get("/sitemap.xml");
