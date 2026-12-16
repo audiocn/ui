@@ -102,6 +102,8 @@ const cases = [
     title: "Music Player for React — audiocn",
   },
   { pathname: "/docs/hooks/use-level", title: "useLevel — audiocn" },
+  { pathname: "/labs", title: "Labs — audiocn" },
+  { pathname: "/labs/mixing-desk", title: "3D mixing desk — audiocn" },
 ];
 
 for (const { pathname, title } of cases) {
@@ -200,6 +202,58 @@ test("each initial component card is distinct and supplies alt text on both netw
     expect(image.headers()["content-type"]).toContain("image/png");
   }
   expect(imageUrls.size).toBe(5);
+});
+
+test("each Labs page shares its own desk capture and credits Walzer", async ({
+  page,
+  request,
+}) => {
+  const imageUrls = new Set<string>();
+  for (const [pathname, id] of [
+    ["/labs", "labs"],
+    ["/labs/mixing-desk", "labs-mixing-desk"],
+  ]) {
+    // Navigations use one page; they must complete in order.
+    // eslint-disable-next-line no-await-in-loop
+    await page.goto(pathname);
+    // eslint-disable-next-line no-await-in-loop
+    const imageUrl = await page
+      .locator('meta[property="og:image"]')
+      .getAttribute("content");
+    expect(imageUrl).toMatch(new RegExp(`/og/${id}-[a-f0-9]{12}\\.png$`, "u"));
+    imageUrls.add(imageUrl ?? "");
+    // eslint-disable-next-line no-await-in-loop
+    await expect(page.locator('meta[property="og:type"]')).toHaveAttribute(
+      "content",
+      "website"
+    );
+    // eslint-disable-next-line no-await-in-loop
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      /Walzer’s Kanal \(Fable\)/u
+    );
+    // eslint-disable-next-line no-await-in-loop
+    const image = await request.get(new URL(imageUrl ?? "").pathname);
+    expect(image.status()).toBe(200);
+    // eslint-disable-next-line no-await-in-loop
+    const bytes = await image.body();
+    expect(bytes.length).toBeLessThan(300_000);
+  }
+  expect(imageUrls.size).toBe(2);
+  const sitemapResponse = await request.get("/sitemap.xml");
+  const sitemap = await sitemapResponse.text();
+  expect(sitemap).toContain("<loc>https://audiocn.dev/labs</loc>");
+  expect(sitemap).toContain("<loc>https://audiocn.dev/labs/mixing-desk</loc>");
+  expect(sitemap).not.toContain("mix-set-3d");
+});
+
+test("the old 3D mix set URL redirects to the desk without metadata of its own", async ({
+  request,
+}) => {
+  const response = await request.get("/mix-set-3d", { maxRedirects: 0 });
+  expect(response.status()).toBe(308);
+  expect(response.headers().location).toBe("/labs/mixing-desk");
+  expect(await response.text()).not.toContain("og:");
 });
 
 test("the capture route is unavailable in production and absent from the sitemap", async ({

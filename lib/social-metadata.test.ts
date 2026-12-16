@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { siteConfig } from "@/lib/site";
+import socialImages from "@/lib/social-images.json";
 import { getPageMetadata } from "@/lib/social-metadata";
 
 describe("page metadata", () => {
@@ -51,5 +52,28 @@ describe("page metadata", () => {
         url: "https://audiocn.dev/og/meters.png",
       },
     ]);
+  });
+
+  it.each([
+    ["/labs", "Labs"],
+    ["/labs/mixing-desk", "3D mixing desk"],
+  ] as const)("gives %s its own desk capture", (pathname, title) => {
+    const metadata = getPageMetadata({ pathname, title });
+    const image = socialImages[pathname];
+    const url = new URL(image.url, siteConfig.url).href;
+    expect(image.url).not.toBe(socialImages["/"].url);
+    expect(metadata.title).toEqual({ absolute: `${title} — audiocn` });
+    expect(metadata.alternates?.canonical).toBe(
+      new URL(pathname, siteConfig.url).href
+    );
+    expect(metadata.openGraph).toMatchObject({
+      images: [{ alt: image.alt, height: 630, url, width: 1200 }],
+      type: "website",
+      url: new URL(pathname, siteConfig.url).href,
+    });
+    expect(metadata.twitter).toMatchObject({
+      card: "summary_large_image",
+      images: [{ alt: image.alt, url }],
+    });
   });
 });
