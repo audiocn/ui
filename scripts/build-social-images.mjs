@@ -10,17 +10,11 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { chromium } from "@playwright/test";
-
-// Next's own image optimizer dependency; loading it through Next keeps it out
-// of this package's dependency list.
-const require = createRequire(import.meta.url);
-const sharp = createRequire(require.resolve("next/package.json"))("sharp");
 
 const root = process.cwd();
 const outputDirectory = path.join(root, "public/og");
@@ -36,6 +30,9 @@ const only = process.argv
   ?.slice("--only=".length)
   .split(",")
   .filter(Boolean);
+if (only?.length === 0) {
+  throw new Error("--only needs at least one card ID, such as --only=home.");
+}
 if (!Number.isInteger(port) || port < 1024 || port > 65_535) {
   throw new Error("AUDIOCN_SOCIAL_PORT must be a port between 1024 and 65535.");
 }
@@ -131,15 +128,11 @@ const capture = async (card, deviceScaleFactor = 1) => {
     if (errors.length > 0) {
       throw new Error(`${card.id} failed to render: ${errors.join("; ")}`);
     }
-    const screenshot = await page.locator("[data-social-card]").screenshot({
+    const bytes = await page.locator("[data-social-card]").screenshot({
       animations: "disabled",
       caret: "hide",
       scale: "device",
     });
-    // Chrome favours encoding speed; the same pixels compress to about half.
-    const bytes = await sharp(screenshot)
-      .png({ adaptiveFiltering: true, compressionLevel: 9, effort: 10 })
-      .toBuffer();
     if (
       bytes.readUInt32BE(16) !== 1200 * deviceScaleFactor ||
       bytes.readUInt32BE(20) !== 630 * deviceScaleFactor
@@ -228,11 +221,28 @@ try {
     }
   }
   const previous = JSON.parse(await readFile(manifestPath, "utf-8"));
-  const manifest = only ? { ...previous } : {};
+  const captured = new Map(
+    captures.map(({ card, filename }) => [
+      card.pathname,
+      { alt: card.alt, url: `/og/${filename}` },
+    ])
+  );
+  // --only keeps every other entry. Catalog order keeps a later full run's
+  // manifest diff empty.
+  const kept = only ? previous : {};
+  const manifest = {};
+  for (const card of catalog) {
+    const image = captured.get(card.pathname) ?? kept[card.pathname];
+    if (image) {
+      manifest[card.pathname] = image;
+    }
+  }
+  for (const [pathname, image] of Object.entries(kept)) {
+    manifest[pathname] ??= image;
+  }
   await mkdir(outputDirectory, { recursive: true });
-  for (const { bytes, card, filename } of captures) {
+  for (const { bytes, filename } of captures) {
     await writeFile(path.join(outputDirectory, filename), bytes);
-    manifest[card.pathname] = { alt: card.alt, url: `/og/${filename}` };
   }
   for (const { bytes, filename } of readmeCaptures) {
     await writeFile(path.join(readmeDirectory, filename), bytes);
