@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   CanvasTexture,
   Color,
   CylinderGeometry,
@@ -14,10 +15,11 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 
 import type { MixSet } from "@/components/blocks/mix-set/use-mix-set";
 import { dbToLevel } from "@/lib/audio/decibels";
-import { formatClock } from "@/lib/mix-set/controls";
+import { barBeatAt, formatBarBeat, formatClock } from "@/lib/mix-set/controls";
+import { KANAL_FABLE as song } from "@/lib/mix-set/kanal-fable";
 
 import type { Bindings, Range, Switch } from "./controls";
-import { taper } from "./controls";
+import { displayedBeat, taper } from "./controls";
 import {
   bay,
   dialY,
@@ -53,7 +55,7 @@ const plate = (
   const part = new Mesh(
     new PlaneGeometry(w, h),
     map instanceof CanvasTexture
-      ? new MeshBasicMaterial({ map, transparent: true })
+      ? new MeshBasicMaterial({ map, toneMapped: false, transparent: true })
       : map
   );
   parent.add(part);
@@ -64,17 +66,20 @@ const ladder = () =>
   new ShaderMaterial({
     fragmentShader: `
  varying vec2 vUv;
- uniform vec2 levels;
+ uniform vec2 levels, peaks;
  void main(){
  float row=floor(vUv.y*32.);
  float level=vUv.x<.5?levels.x:levels.y;
  vec3 tint=row>=30.?vec3(1.,.18,.08):row>=25.?vec3(1.,.72,.12):vec3(.21,1.,.68);
  vec2 d=abs(fract(vUv*vec2(2.,32.))-.5);
  float led=1.-smoothstep(.31,.47,max(d.x,d.y));
- float power=step(row+0.5,level*32.);
- gl_FragColor=vec4(vec3(.036,.054,.06)+tint*(led*(.10+power*.88)+power*.09),1.);
+ float peak=vUv.x<.5?peaks.x:peaks.y;
+ float held=step(.001,peak)*(1.-step(.5,abs(row-min(31.,floor(peak*32.)))));
+ float power=max(held,step(row+0.5,level*32.));
+ if(row==31.){power=step(1.,peak);tint=vec3(1.,.04,.01);}
+ gl_FragColor=vec4(vec3(.036,.054,.06)+tint*(led*(.10+power*.88)+power*(.16-.11*d.x)),1.);
  }`,
-    uniforms: { levels: { value: [0, 0] } },
+    uniforms: { levels: { value: [0, 0] }, peaks: { value: [0, 0] } },
     vertexShader: `
  varying vec2 vUv;
  void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
@@ -85,13 +90,13 @@ export const makeHardware = (
   root: Group,
   mix: MixSet,
   read: () => Bindings,
-  canvas: HTMLCanvasElement,
+  resources: Set<{ dispose: () => void }>,
   draw: () => void
 ) => {
   const width = mix.strips.length * pitch + 4.35;
   const center = bay(width);
   const x = center - 0.71;
-  const updates: (() => void)[] = [];
+  const updates: ((dt: number, snap: boolean) => void)[] = [];
   const detach: (() => void)[] = [];
   const targets = new Map<Object3D, Target>();
   const shapes = new Map<string, RoundedBoxGeometry>();
@@ -101,8 +106,8 @@ export const makeHardware = (
     if (!material) {
       material = new MeshStandardMaterial({
         color,
-        metalness: 0.38,
-        roughness: 0.39,
+        metalness: 0.61,
+        roughness: 0.31,
       });
       metals.set(color, material);
     }
@@ -146,6 +151,37 @@ export const makeHardware = (
     map: shadow,
     transparent: true,
   });
+  resources.add(shade);
+  resources.add(shadow);
+  // Additive contact light stays local to the emitter, with no full-screen pass.
+  const glow = print(
+    2,
+    2,
+    (ctx) => {
+      const gradient = ctx.createRadialGradient(0, 0, 0.22, 0, 0, 1);
+      gradient.addColorStop(0, "#fff");
+      gradient.addColorStop(0.52, "#fff6");
+      gradient.addColorStop(1, "#fff0");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(-1, -1, 2, 2);
+    },
+    48
+  );
+  const halo = (color: number, w: number, h: number, px: number, y: number) => {
+    const material = new MeshBasicMaterial({
+      blending: AdditiveBlending,
+      color,
+      depthWrite: false,
+      map: glow,
+      toneMapped: false,
+      transparent: true,
+    });
+    const mesh = plate(root, w, h, material, px, y, 0.025);
+    return { material, mesh };
+  };
+  const accent = halo(0xff_a2_55, 1, 1, 0, 0);
+  accent.mesh.visible = false;
+  const anchors = new Map<Target, Object3D>();
   const contact = (
     parent: Object3D,
     px: number,
@@ -155,48 +191,53 @@ export const makeHardware = (
   ) => plate(parent, w, h, shade, px + 0.045, y - 0.073, 0.009);
   box(root, width + 0.18, height + 0.15, 0.68, 0.11, black, 0, 0, -0.38);
   box(root, width + 0.06, height + 0.06, 0.13, 0.048, 0x53_58_60, 0, 0, -0.066);
-  plate(
-    root,
-    width,
-    height,
-    new MeshStandardMaterial({
-      map: panel(
-        width,
-        mix.strips.map((s) => s.title)
-      ),
-      metalness: 0.24,
-      roughness: 0.58,
-    }),
-    0,
-    0,
-    0.002
-  );
-  const floorShadow = print(
-    width + 3,
-    height + 3,
-    (ctx) => {
-      ctx.shadowBlur = 26;
-      ctx.shadowColor = "black";
-      ctx.fillStyle = "#000d";
-      ctx.fillRect(-width / 2, -height / 2, width, height);
-    },
-    24
-  );
-  plate(root, width + 3, height + 3, floorShadow, 0, 0, -0.8);
-  const wood = new MeshStandardMaterial({ map: walnut(), roughness: 0.42 });
-  for (const sign of [-1, 1]) {
-    box(
+  const faceplate = () => {
+    plate(
       root,
-      0.34,
-      height + 0.21,
-      0.82,
-      0.055,
-      wood,
-      sign * (width / 2 + 0.18),
+      width,
+      height,
+      new MeshStandardMaterial({
+        envMapIntensity: 0.18,
+        map: panel(
+          width,
+          mix.strips.map((s) => s.title)
+        ),
+        metalness: 0.12,
+        roughness: 0.78,
+      }),
       0,
-      -0.3
+      0,
+      0.002
     );
-  }
+  };
+  const chassis = () => {
+    const floorShadow = print(
+      width + 3,
+      height + 3,
+      (ctx) => {
+        ctx.shadowBlur = 26;
+        ctx.shadowColor = "black";
+        ctx.fillStyle = "#000d";
+        ctx.fillRect(-width / 2, -height / 2, width, height);
+      },
+      24
+    );
+    plate(root, width + 3, height + 3, floorShadow, 0, 0, -0.8);
+    const wood = new MeshStandardMaterial({ map: walnut(), roughness: 0.42 });
+    for (const sign of [-1, 1]) {
+      box(
+        root,
+        0.34,
+        height + 0.21,
+        0.82,
+        0.055,
+        wood,
+        sign * (width / 2 + 0.18),
+        0,
+        -0.3
+      );
+    }
+  };
   const labels = new Map<string, CanvasTexture>();
   const label = (title: string) => {
     let map = labels.get(title);
@@ -220,7 +261,8 @@ export const makeHardware = (
     }
     return map;
   };
-  let pressed: Target | null = null;
+  let highlighted: Target | undefined;
+  let grabbed = false;
   const key = (
     px: number,
     y: number,
@@ -233,21 +275,28 @@ export const makeHardware = (
     const target: Target = { kind: "key", read: readKey };
     contact(root, px, y, w * 1.65, h * 1.74);
     box(root, w + 0.065, h + 0.065, 0.079, 0.04, black, px, y, 0.032);
-    const material = new MeshStandardMaterial({ roughness: 0.32 });
+    const material = new MeshStandardMaterial({
+      envMapIntensity: 0.25,
+      roughness: 0.42,
+    });
     const cap = box(root, w, h, 0.155, 0.05, material, px, y, 0.12);
     targets.set(cap, target);
+    anchors.set(target, cap);
+    const light = halo(color, 2.4 * w, 2.5 * h, px, y);
+    light.material.opacity = 0.46;
     const glyph = plate(cap, 0.53, 0.355, label(title), 0, 0, 0.079);
     const pause =
       title === "▶" ? plate(cap, 0.53, 0.355, label("Ⅱ"), 0, 0, 0.08) : null;
     const lit = new Color(color);
     updates.push(() => {
       const { on } = readKey();
-      const down = pressed === target;
+      const down = grabbed && highlighted === target;
+      light.mesh.visible = down || on;
       cap.position.z = on ? 0.095 : 0.126;
       if (down) {
         cap.position.z = 0.063;
       }
-      material.color.set(on || down ? color : 0x9a_a2_a7);
+      material.color.set(on || down ? color : 0x80_89_92);
       material.emissive.copy(lit).multiplyScalar(on || down ? 0.58 : 0);
       if (pause) {
         pause.visible = on;
@@ -258,6 +307,8 @@ export const makeHardware = (
   // All pots share two buffers, including the larger intensity dial.
   const smooth = new CylinderGeometry(0.97, 1, 1, 80);
   const knurled = smooth.clone();
+  resources.add(smooth);
+  resources.add(knurled);
   const attr = knurled.attributes.position;
   for (let i = 0; i < attr.count; i += 1) {
     const a = attr.getX(i);
@@ -277,6 +328,7 @@ export const makeHardware = (
     const node = new Group();
     root.add(node);
     node.position.set(px, y, 0);
+    anchors.set(target, node);
     const drum = (
       radius: number,
       z: number,
@@ -319,6 +371,7 @@ export const makeHardware = (
     const group = new Group();
     root.add(group);
     group.position.x = px;
+    anchors.set(target, group);
     contact(group, 0, 0, 1.15, 1.28);
     const cap = box(
       group,
@@ -363,11 +416,17 @@ export const makeHardware = (
       })
     );
     const current = material.uniforms.levels.value;
-    updates.push(() => {
-      for (const i of [0, 1]) {
-        current[i] = read().play.on
-          ? Math.max(levels[i], current[i] - 0.033)
-          : 0;
+    const peaks = material.uniforms.peaks.value;
+    const hold = [0, 0];
+    updates.push((dt) => {
+      for (let i = 0; i < 2; i += 1) {
+        const level = read().play.on ? levels[i] : 0;
+        current[i] = read().play.on ? Math.max(level, current[i] - dt * 2) : 0;
+        hold[i] -= dt;
+        if (!read().play.on || level >= peaks[i] || hold[i] <= 0) {
+          peaks[i] = current[i];
+          hold[i] = level >= 1 ? 1.5 : 0.65;
+        }
       }
     });
     return levels;
@@ -407,10 +466,12 @@ export const makeHardware = (
       needle.position.set(ax, 2.03, 0.154);
       box(needle, 0.018, 0.92, 0.012, 0.003, 0x28_19_14, 0, 0.46, 0);
       box(root, 0.46, 0.12, 0.05, 0.024, black, ax, 2.015, 0.17);
-      updates.push(() => {
+      updates.push((dt, snap) => {
         const peak = read().play.on ? levels[i] : 0;
         const angle = 0.63 - 1.26 * Math.max(0, 2 * peak - 1);
-        needle.rotation.z += 0.27 * (angle - needle.rotation.z);
+        needle.rotation.z = snap
+          ? angle
+          : angle + (needle.rotation.z - angle) * Math.exp(-19 * dt);
       });
     }
     key(px, switchY, 0.77, 0.395, () => read().mute, "MUTE", 0xff_45_26);
@@ -448,12 +509,43 @@ export const makeHardware = (
       0.077
     );
     targets.set(cursor, seek);
+    anchors.set(seek, cursor);
+    box(root, 3.35, 0.66, 0.08, 0.034, black, center, 3.65, 0.041);
+    const lcd = print(3.21, 0.53, null, 180);
+    const screen = lcd.image.getContext("2d");
+    if (!screen) {
+      throw new Error("Missing display context");
+    }
+    plate(root, 3.21, 0.53, lcd, center, 3.65, 0.085);
+    let shown = -1;
+    const display = (seconds: number) => {
+      const beat = displayedBeat(seconds);
+      if (beat === shown) {
+        return;
+      }
+      shown = beat;
+      screen.fillStyle = "#061d1d";
+      screen.fillRect(-1.61, -0.27, 3.22, 0.54);
+      lettering(screen, song.title.toUpperCase(), -0.72, 0, 0.181, "#adfbe3");
+      lettering(
+        screen,
+        formatBarBeat(barBeatAt(beat, song)),
+        0.43,
+        0,
+        0.24,
+        "#66ffd4"
+      );
+      lettering(screen, formatClock(beat), 1.18, 0, 0.2, "#80cfc0");
+      lcd.needsUpdate = true;
+    };
+    display(0);
     detach.push(
       mix.position.subscribe(({ seconds }) => {
         if (seconds === position) {
           return;
         }
         position = seconds;
+        display(seconds);
         if (!read().play.on) {
           draw();
         }
@@ -461,26 +553,38 @@ export const makeHardware = (
           x + 1.64 * (Math.min(1, seconds / read().position.max) - 0.5);
       })
     );
-    updates.push(() => {
-      canvas.dataset.peak = String(Math.max(...levels) * 60 - 60);
-    });
   };
   return {
+    chassis,
     dispose: () => {
       for (const fn of detach) {
         fn();
       }
     },
-    master,
-    press: (target: Target | null) => {
-      pressed = target;
+    faceplate,
+    highlight: (target: Target | undefined, down: boolean) => {
+      if (highlighted === target && grabbed === down) {
+        return false;
+      }
+      highlighted = target;
+      grabbed = down;
+      accent.mesh.visible = Boolean(target);
+      accent.material.opacity = down ? 1 : 0.62;
+      const size = target?.kind === "intensity" ? 2.2 : 1.55;
+      accent.mesh.scale.set(size, size, 1);
+      return true;
     },
+    master,
     seekX: x,
     strip,
     targets,
-    update: () => {
+    update: (dt: number, snap: boolean) => {
       for (const update of updates) {
-        update();
+        update(dt, snap);
+      }
+      const anchor = highlighted && anchors.get(highlighted);
+      if (anchor) {
+        accent.mesh.position.set(anchor.position.x, anchor.position.y, 0.025);
       }
     },
     width,

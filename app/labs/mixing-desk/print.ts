@@ -5,8 +5,8 @@ import { taper } from "./controls";
 // World units on the faceplate. Positive Y runs toward the back of the desk.
 export const pitch = 1.22;
 export const height = 8.3;
-export const low = -2.93;
-export const travel = 3.68;
+export const low = -2.79;
+export const travel = 3.32;
 export const bay = (width: number) => width / 2 - 2.04;
 export const stripX = (width: number, index: number) =>
   -width / 2 + 0.93 + index * pitch;
@@ -16,7 +16,7 @@ export const switchY = 1.39;
 export const print = (
   width: number,
   h: number,
-  paint: (ctx: CanvasRenderingContext2D) => void,
+  paint: ((ctx: CanvasRenderingContext2D) => void) | null,
   density = 150
 ) => {
   const canvas = document.createElement("canvas");
@@ -28,7 +28,7 @@ export const print = (
   }
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(canvas.width / width, canvas.height / h);
-  paint(ctx);
+  paint?.(ctx);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
@@ -91,8 +91,8 @@ const arc = (
   }
 };
 const scale = (ctx: CanvasRenderingContext2D, x: number) => {
-  rect(ctx, x, low + travel / 2, 0.112, travel + 0.17, "#69737a");
-  rect(ctx, x, low + travel / 2 + 0.011, 0.112, travel + 0.163, "#080a0d");
+  rect(ctx, x, low + travel / 2, 0.112, travel + 0.78, "#69737a");
+  rect(ctx, x, low + travel / 2 + 0.011, 0.112, travel + 0.77, "#080a0d");
   rect(ctx, x + 0.44, low + travel / 2, 0.203, travel + 0.14, "#090d0e");
   for (const db of [6, 4, 2, 0, -5, -10, -15, -20, -30, -40, -60]) {
     const y = low + travel * taper.toPosition(db);
@@ -170,15 +170,6 @@ export const panel = (width: number, titles: string[]) =>
         );
       }
       rect(ctx, center - 0.57, 1.36, 2.08, 0.019, "#64707a");
-      lettering(ctx, "audiocn", center - 0.94, 3.68, 0.37, white, "sans-serif");
-      lettering(
-        ctx,
-        `MX–${String(titles.length).padStart(2, "0")}`,
-        center + 1.06,
-        3.68,
-        0.28,
-        orange
-      );
       lettering(ctx, "STEREO   /   OUTPUT", center - 0.57, 1.64, 0.134, steel);
       const x = center - 0.71;
       arc(ctx, x, 0.29, 0.69);
@@ -271,3 +262,24 @@ export const walnut = () =>
       ctx.stroke();
     }
   });
+
+// A small studio panorama for reflections. White strips break up the metal
+// edges and the warm and cool banks face opposite sides of the desk.
+export const softboxes = () =>
+  print(
+    2,
+    1,
+    (ctx) => {
+      rect(ctx, 0, 0, 2, 1, "#30303a");
+      rect(ctx, 0, -0.25, 2, 0.5, "#141521");
+      rect(ctx, 0, 0.39, 2, 0.22, "#9597a0");
+      rect(ctx, 0.24, 0.09, 0.14, 0.36, "#daeaff");
+      rect(ctx, 0.79, 0.14, 0.25, 0.26, "#ffe7c0");
+      rect(ctx, 0.5, 0.27, 0.48, 0.036, "#fff");
+      rect(ctx, -0.54, 0.09, 0.52, 0.18, "#cde3ff");
+      for (const x of [-0.9, -0.14, 0.36, 0.58, 0.95]) {
+        rect(ctx, x, 0.02, 0.026, 0.38, "#fff");
+      }
+    },
+    256
+  );

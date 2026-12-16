@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useEffectEvent,
   useRef,
+  useLayoutEffect,
   useState,
 } from "react";
 
@@ -62,7 +64,9 @@ const Controls = ({ desk, position }: { desk: Bindings; position: number }) => (
     <section aria-label="Keyboard controls">
       <p>
         Space plays or pauses. Home stops. [ and ] step a bar. Drag knobs
-        vertically. Double-click to reset.
+        vertically. Hold Alt for fine adjustments. Double-click or double-tap to
+        reset. Escape leaves full screen and keeps your mix. Exit ends the
+        session.
       </p>
       <Slider
         range={{
@@ -89,11 +93,16 @@ const Controls = ({ desk, position }: { desk: Bindings; position: number }) => (
 
 const Display = ({ mix, desk }: { mix: MixSet; desk: Bindings }) => {
   const [beat, setBeat] = useState(0);
-  useEffect(
-    () =>
-      mix.position.subscribe(({ seconds }) => setBeat(displayedBeat(seconds))),
-    [mix.position]
-  );
+  useEffect(() => {
+    let last = -1;
+    return mix.position.subscribe(({ seconds }) => {
+      const next = displayedBeat(seconds);
+      if (next !== last) {
+        setBeat(next);
+        last = next;
+      }
+    });
+  }, [mix.position]);
   return (
     <>
       <div className={styles.readout}>
@@ -103,7 +112,7 @@ const Display = ({ mix, desk }: { mix: MixSet; desk: Bindings }) => {
         </div>
         <div>
           <small>
-            {mix.strips.length} {mix.layout}
+            {mix.layout ? `${mix.strips.length} ${mix.layout}` : "Auto layout"}
           </small>
           <b data-state={mix.status}>{mix.status}</b>
         </div>
@@ -130,8 +139,14 @@ const changeFullscreen = async (enter: boolean) => {
     // Embedded browsers can keep the desk in the current viewport.
   }
 };
-const loadScene = () => import("./scene");
-const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
+const loadScene = async () => {
+  try {
+    return await import("./scene");
+  } catch {
+    return null;
+  }
+};
+const Session = ({ reset }: { reset: () => void }) => {
   const mixer = useMixer({
     channels: sessionChannels,
     master: { gainDb: headroom },
@@ -142,7 +157,12 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof mount> | null>(null);
   const [active, setActive] = useState(false);
-  const [hint, setHint] = useState("");
+  const moduleRef = useRef<ReturnType<typeof loadScene> | null>(null);
+  const output = useRef<HTMLOutputElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const [graphics, setGraphics] = useState<"loading" | "ready" | "lost">(
+    "loading"
+  );
   const exit = useCallback(() => {
     if (document.fullscreenElement) {
       changeFullscreen(false);
@@ -151,7 +171,13 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
   }, [reset]);
   const hotkey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      exit();
+      const drawer = header.current?.querySelector("details");
+      if (drawer?.open) {
+        drawer.open = false;
+        drawer.querySelector("summary")?.focus();
+      } else if (document.fullscreenElement) {
+        changeFullscreen(false);
+      }
       return;
     }
     if (event.defaultPrevented || !(event.target instanceof HTMLElement)) {
@@ -175,25 +201,18 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
       return;
     }
     const keys = (event: KeyboardEvent) => hotkey(event);
-    const fullscreen = () => {
-      if (!document.fullscreenElement) {
-        reset();
-      }
-    };
     document.addEventListener("keydown", keys);
-    document.addEventListener("fullscreenchange", fullscreen);
-    return () => {
-      document.removeEventListener("keydown", keys);
-      document.removeEventListener("fullscreenchange", fullscreen);
-    };
-  }, [active, reset]);
-  useEffect(() => {
+    return () => document.removeEventListener("keydown", keys);
+  }, [active]);
+  useLayoutEffect(() => {
     latest.current = { desk, mix };
-    scene.current?.draw();
+    scene.current?.sync();
   }, [desk, mix]);
-  const ready = active && Boolean(mix.layout) && !mix.error;
+  const ready =
+    active && Boolean(mix.layout) && !mix.error && graphics !== "lost";
   useEffect(() => {
     const node = canvas.current;
+    const readout = output.current;
     if (!(ready && node)) {
       return;
     }
@@ -202,22 +221,31 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
     node.focus();
     const error = () => {
       if (live) {
-        fail();
+        setGraphics("lost");
       }
     };
     const init = async () => {
       try {
-        const { mount: attach } = await loadScene();
+        const graphicsModule = await moduleRef.current;
+        if (!graphicsModule) {
+          error();
+          return;
+        }
         if (live) {
           // Let module evaluation finish before acquiring the WebGL context.
           pending = requestAnimationFrame(() => {
             try {
-              scene.current = attach(
+              scene.current = graphicsModule.mount(
                 node,
                 latest.current.mix,
                 () => latest.current.desk,
-                setHint,
-                error
+                (text) => {
+                  if (readout) {
+                    readout.textContent = text;
+                  }
+                },
+                error,
+                () => setGraphics("ready")
               );
             } catch {
               error();
@@ -231,12 +259,16 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
     init();
     return () => {
       live = false;
+      if (readout) {
+        readout.textContent = "";
+      }
       cancelAnimationFrame(pending);
       scene.current?.dispose();
       scene.current = null;
     };
-  }, [ready, fail]);
+  }, [ready]);
   const enter = () => {
+    moduleRef.current = loadScene();
     mix.play();
     changeFullscreen(true);
     setActive(true);
@@ -267,7 +299,16 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
   }
   return (
     <>
-      <header className={styles.header}>
+      <header
+        ref={header}
+        className={styles.header}
+        onFocus={(event) =>
+          scene.current?.focus(
+            event.target.getAttribute("aria-label") ?? event.target.textContent
+          )
+        }
+        onBlur={() => scene.current?.focus(null)}
+      >
         <Display desk={desk} mix={mix} />
         <button type="button" onClick={exit}>
           Exit ↗
@@ -276,13 +317,37 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
       <div className={styles.stage}>
         {ready ? (
           <canvas
+            aria-busy={graphics === "loading"}
+            onKeyDown={(event) => {
+              if (event.key === "Tab" && !event.shiftKey) {
+                event.preventDefault();
+                header.current?.querySelector("summary")?.focus();
+              }
+            }}
             tabIndex={-1}
             aria-label="3D mixing desk. Open Controls for keyboard access."
             ref={canvas}
           />
-        ) : (
-          <p aria-live="polite">{mix.error ?? "Loading Kanal…"}</p>
-        )}
+        ) : null}
+        {graphics === "lost" ? (
+          <div className={styles.landing}>
+            <p role="alert">Graphics interrupted</p>
+            <button
+              type="button"
+              onClick={() => {
+                moduleRef.current = loadScene();
+                setGraphics("loading");
+              }}
+            >
+              Retry graphics
+            </button>
+          </div>
+        ) : null}
+        {graphics === "loading" || mix.error ? (
+          <p className={styles.loading} aria-live="polite">
+            {mix.error ?? (ready ? "Lighting the desk…" : "Loading Kanal…")}
+          </p>
+        ) : null}
         <div className={styles.tools}>
           <button
             type="button"
@@ -302,7 +367,7 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
             +
           </button>
         </div>
-        <output>{hint || "Drag to pan · Scroll to zoom"}</output>
+        <output ref={output} />
       </div>
     </>
   );
@@ -312,12 +377,11 @@ export const Studio = () => {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [session, setSession] = useState(0);
   const reset = useCallback(() => setSession((id) => id + 1), []);
-  const fail = useCallback(() => {
-    if (document.fullscreenElement) {
-      changeFullscreen(false);
-    }
-    setAvailable(false);
-  }, []);
+  const router = useRouter();
+  const openDocs = async () => {
+    await changeFullscreen(false);
+    router.push(docs);
+  };
   useEffect(() => {
     const ctx = document.createElement("canvas").getContext("webgl2");
     const id = requestAnimationFrame(() => setAvailable(Boolean(ctx)));
@@ -332,27 +396,44 @@ export const Studio = () => {
           <Link href={docs}>Open the 2D mix set</Link>
         </div>
       ) : null}
-      {available ? <Session key={session} reset={reset} fail={fail} /> : null}
+      {available ? <Session key={session} reset={reset} /> : null}
       <div className={styles.credit}>
         <span>
           Walzer by {song.credit.author} ·{" "}
-          <a target="_blank" rel="noreferrer" href="/walzer/LICENSE.txt">
+          <a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="/walzer/LICENSE.txt"
+          >
             MIT licence
           </a>{" "}
           ·{" "}
           <a
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             href="/walzer/THIRD_PARTY_NOTICES.txt"
           >
             Notices
           </a>{" "}
           ·{" "}
-          <a target="_blank" rel="noreferrer" href="/walzer/audio/SOURCES.txt">
+          <a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="/walzer/audio/SOURCES.txt"
+          >
             Samples
           </a>
         </span>
-        <Link href={docs} prefetch={false}>
+        <Link
+          href={docs}
+          prefetch={false}
+          onNavigate={(event) => {
+            if (document.fullscreenElement) {
+              event.preventDefault();
+              openDocs();
+            }
+          }}
+        >
           2D mix set ↗
         </Link>
       </div>

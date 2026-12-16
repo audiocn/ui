@@ -248,3 +248,27 @@
     font-size: 10px;
   }
 }
+.loading {
+  position: relative;
+  pointer-events: none;
+}
+.stage output:empty::after {
+  content: "Drag to pan · Scroll to zoom";
+}
+@media (pointer: coarse) {
+  .stage output:empty::after {
+    content: "Drag to pan · Pinch to zoom";
+  }
+}
+@media (max-width: 500px) {
+  .landing p {
+    text-align: center;
+    font-size: 11px;
+  }
+  .stage output {
+    max-width: calc(100% - 155px);
+  }
+  .readout {
+    flex-basis: 100%;
+  }
+}

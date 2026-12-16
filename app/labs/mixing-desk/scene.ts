@@ -4,22 +4,20 @@ import {
   HemisphereLight,
   Mesh,
   PerspectiveCamera,
-  Plane,
-  Raycaster,
+  ACESFilmicToneMapping,
+  PMREMGenerator,
   Scene,
-  Vector2,
-  Vector3,
   WebGLRenderer,
 } from "three";
+import type { Texture } from "three";
 
 import type { MixSet } from "@/components/blocks/mix-set/use-mix-set";
-import { clamp } from "@/lib/audio/decibels";
+import { MAX_FRAME_GAP_MS } from "@/lib/audio/frame-loop";
 
-import { faderDb, rotate, seekTime, taper } from "./controls";
 import type { Bindings } from "./controls";
 import { makeHardware } from "./hardware";
-import type { Target } from "./hardware";
-import { low, travel } from "./print";
+import { controls } from "./input";
+import { softboxes } from "./print";
 
 type Hardware = ReturnType<typeof makeHardware>;
 const frame = () => {
@@ -27,200 +25,18 @@ const frame = () => {
   requestAnimationFrame(resolve);
   return promise;
 };
-const controls = (
-  canvas: HTMLCanvasElement,
-  camera: PerspectiveCamera,
-  desk: Hardware,
-  draw: () => void,
-  describe: (text: string) => void
-) => {
-  const ray = new Raycaster();
-  const plane = new Plane(new Vector3(0, 0, 1), 0);
-  const point = new Vector3();
-  const hits = [...desk.targets.keys()];
-  const locate = (event: PointerEvent) => {
-    const bounds = canvas.getBoundingClientRect();
-    ray.setFromCamera(
-      new Vector2(
-        (2 * (event.clientX - bounds.left)) / bounds.width - 1,
-        1 - (2 * (event.clientY - bounds.top)) / bounds.height
-      ),
-      camera
-    );
-    ray.ray.intersectPlane(plane, point);
-    const [hit] = ray.intersectObjects(hits, false);
-    return hit ? desk.targets.get(hit.object) : undefined;
-  };
-  let panX = 0;
-  let panY = 0;
-  let zoom = 1;
-  let span = 10;
-  const fit = () => {
-    const { aspect } = camera;
-    const fullWidth = (desk.width + 1.4) * 1.12;
-    const portrait = aspect < 1;
-    span =
-      Math.max(
-        9.5,
-        portrait ? Math.min(fullWidth / aspect, 11) : fullWidth / aspect
-      ) / zoom;
-    panX = clamp(
-      panX,
-      -Math.max(0, (fullWidth - span * aspect) / 2),
-      Math.max(0, (fullWidth - span * aspect) / 2)
-    );
-    panY = clamp(
-      panY,
-      -Math.max(0, (9.5 - span) / 2),
-      Math.max(0, (9.5 - span) / 2)
-    );
-    const distance = span / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    camera.position.set(panX, panY - 0.48 * distance - 0.38, 0.877 * distance);
-    camera.lookAt(panX, panY - 0.38, 0);
-    camera.updateMatrixWorld();
-    draw();
-  };
-  const magnify = (scale: number) => {
-    zoom = clamp(
-      scale,
-      Math.min(0.45, (11 * camera.aspect) / ((desk.width + 1.4) * 1.12)),
-      2.4
-    );
-    fit();
-  };
-  const wheel = (event: WheelEvent) => {
-    event.preventDefault();
-    magnify(zoom * Math.exp(-event.deltaY * 0.001));
-  };
-  let drag: ((e: PointerEvent) => void) | undefined;
-  let last: Target | undefined;
-  let time = 0;
-  const hint = (target?: Target) => {
-    const control = target?.read();
-    if (!control) {
-      describe("");
-      return;
-    }
-    describe(
-      "text" in control ? `${control.label}   ${control.text}` : control.label
-    );
-  };
-  const down = (event: PointerEvent) => {
-    if (!event.isPrimary || event.button !== 0) {
-      return;
-    }
-    canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(event.pointerId);
-    const target = locate(event);
-    const { clientX, clientY } = event;
-    const px = panX;
-    const py = panY;
-    const reset = target === last && event.timeStamp - time < 350;
-    time = event.timeStamp;
-    last = target;
-    hint(target);
-    if (!target) {
-      drag = (e) => {
-        panX = px - ((e.clientX - clientX) * span) / canvas.clientHeight;
-        panY = py + ((e.clientY - clientY) * span) / canvas.clientHeight;
-        fit();
-      };
-      return;
-    }
-    if (target.kind === "key") {
-      desk.press(target);
-      target.read().press();
-      draw();
-      return;
-    }
-    const control = target.read();
-    if (reset) {
-      control.set(control.reset);
-      last = undefined;
-      return;
-    }
-    const start = (control.value - control.min) / (control.max - control.min);
-    const origin = point.y;
-    const pos = taper.toPosition(control.value);
-    const absolute = Math.abs(origin - low - pos * travel) > 0.48;
-    drag = (e) => {
-      locate(e);
-      const fine = e.shiftKey ? 0.2 : 1;
-      if (target.kind === "gain") {
-        control.set(
-          faderDb(
-            absolute
-              ? (point.y - low) / travel
-              : pos + ((point.y - origin) * fine) / travel,
-            e.shiftKey
-          )
-        );
-      } else if (target.kind === "seek") {
-        control.set(seekTime((point.x - desk.seekX) / 1.64 + 0.5));
-      } else {
-        control.set(
-          rotate(start, (clientY - e.clientY) * fine, target.kind === "pan")
-        );
-      }
-    };
-    if (target.kind === "seek" || (target.kind === "gain" && absolute)) {
-      drag(event);
-    }
-  };
-  const move = (event: PointerEvent) => {
-    if (!event.isPrimary) {
-      return;
-    }
-    if (canvas.hasPointerCapture(event.pointerId)) {
-      drag?.(event);
-      hint(last);
-      return;
-    }
-    const target = locate(event);
-    hint(target);
-    canvas.style.cursor = target ? "pointer" : "grab";
-  };
-  const up = (event: PointerEvent) => {
-    if (!event.isPrimary) {
-      return;
-    }
-    drag = undefined;
-    desk.press(null);
-    draw();
-    describe("");
-  };
-  const abort = new AbortController();
-  const { signal } = abort;
-  canvas.addEventListener("pointerdown", down, { signal });
-  canvas.addEventListener("pointermove", move, { signal });
-  canvas.addEventListener("lostpointercapture", up, { signal });
-  canvas.addEventListener("pointerleave", () => describe(""), { signal });
-  canvas.addEventListener("wheel", wheel, { passive: false, signal });
-  return {
-    dispose: () => abort.abort(),
-    fit,
-    zoom: (dir: number) => {
-      if (dir === 0) {
-        panX = 0;
-        panY = 0;
-        magnify(
-          Math.min(1, (11 * camera.aspect) / ((desk.width + 1.4) * 1.12))
-        );
-        return;
-      }
-      magnify(zoom * 1.25 ** dir);
-    },
-  };
-};
-
 export const mount = (
   canvas: HTMLCanvasElement,
   mix: MixSet,
   read: () => Bindings,
   describe: (text: string) => void,
-  failed: () => void
+  failed: () => void,
+  ready: () => void
 ) => {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true, canvas });
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.82;
+  const resources = new Set<{ dispose: () => void }>();
   const scene = new Scene();
   const camera = new PerspectiveCamera(31, 1, 0.1, 100);
   const root = new Group();
@@ -233,23 +49,29 @@ export const mount = (
   let input: ReturnType<typeof controls> | undefined;
   let disposed = false;
   let pending = 0;
-  let settle = 0;
+  let last = 0;
+  let first = true;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const render = () => {
+  const render = (now: number) => {
     pending = 0;
     if (document.hidden || disposed || !hardware) {
       return;
     }
-    hardware.update();
+    const dt = Math.max(0, Math.min(now - last, MAX_FRAME_GAP_MS)) / 1000;
+    last = now;
+    const playing = read().play.on;
+    const moving = input?.animate(dt, reduced.matches, playing);
+    hardware.update(dt, reduced.matches || !playing);
     renderer.render(scene, camera);
-    canvas.dataset.frames = String(renderer.info.render.frame);
-    settle -= 1;
-    if (read().play.on || settle > 0) {
+    if (first) {
+      first = false;
+      ready();
+    }
+    if (playing || moving) {
       pending = requestAnimationFrame(render);
     }
   };
   const draw = () => {
-    settle = reduced.matches ? 1 : 16;
     if (!pending && !document.hidden && input) {
       pending = requestAnimationFrame(render);
     }
@@ -265,7 +87,7 @@ export const mount = (
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    input?.fit();
+    input?.resize(canvas.getBoundingClientRect());
   };
   const observer = new ResizeObserver(resize);
   const build = async () => {
@@ -273,32 +95,64 @@ export const mount = (
     if (disposed) {
       return;
     }
-    hardware = makeHardware(root, mix, read, canvas, draw);
-    for (let i = 0; i < mix.strips.length; i += 1) {
-      if (i === 0 || i % 3 === 1) {
-        // oxlint-disable-next-line no-await-in-loop -- yield to input between batches of strips
-        await frame();
+    const desk = makeHardware(root, mix, read, resources, draw);
+    hardware = desk;
+    // Keep procedural drawing, environment capture, geometry and uploads on
+    // separate frames so an Exit or a transport command can interrupt the build.
+    const pmrem = new PMREMGenerator(renderer);
+    resources.add(pmrem);
+    const environment = () => {
+      const room = softboxes();
+      try {
+        const studio = pmrem.fromEquirectangular(room);
+        resources.add(studio);
+        scene.environment = studio.texture;
+        scene.environmentIntensity = 1.4;
+      } finally {
+        room.dispose();
+        resources.delete(pmrem);
+        pmrem.dispose();
       }
+    };
+    const uploaded = new Set<Texture>();
+    const upload = () => {
+      root.traverse((node) => {
+        if (
+          node instanceof Mesh &&
+          node.material.map &&
+          !uploaded.has(node.material.map)
+        ) {
+          uploaded.add(node.material.map);
+          renderer.initTexture(node.material.map);
+        }
+      });
+    };
+    const stages = [
+      desk.faceplate,
+      upload,
+      desk.chassis,
+      () => {
+        pmrem.compileEquirectangularShader();
+      },
+      environment,
+    ];
+    const count = mix.strips.length;
+    for (let i = 0; i < count; i += 3) {
+      stages.push(() => {
+        for (let j = i; j < Math.min(i + 3, count); j += 1) {
+          desk.strip(j);
+        }
+      });
+    }
+    stages.push(desk.master, upload);
+    for (const stage of stages) {
+      // oxlint-disable-next-line no-await-in-loop -- one batch per frame
+      await frame();
       if (disposed) {
         return;
       }
-      hardware.strip(i);
+      stage();
     }
-    await frame();
-    if (disposed) {
-      return;
-    }
-    hardware.master();
-    await frame();
-    if (disposed) {
-      return;
-    }
-    // Submit uploads apart from shader compilation and the first visible frame.
-    root.traverse((node) => {
-      if (node instanceof Mesh && node.material.map) {
-        renderer.initTexture(node.material.map);
-      }
-    });
     await frame();
     if (disposed) {
       return;
@@ -326,27 +180,46 @@ export const mount = (
     }
   };
   init();
+  const lost = (event: Event) => {
+    event.preventDefault();
+    failed();
+  };
   document.addEventListener("visibilitychange", draw);
-  canvas.addEventListener("webglcontextlost", failed);
+  reduced.addEventListener("change", draw);
+  canvas.addEventListener("webglcontextlost", lost);
   return {
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(pending);
       observer.disconnect();
       document.removeEventListener("visibilitychange", draw);
-      canvas.removeEventListener("webglcontextlost", failed);
+      reduced.removeEventListener("change", draw);
+      canvas.removeEventListener("webglcontextlost", lost);
       input?.dispose();
       hardware?.dispose();
       scene.traverse((node) => {
         if (node instanceof Mesh) {
-          node.geometry.dispose();
-          node.material.map?.dispose();
-          node.material.dispose();
+          resources.add(node.geometry);
+          if (node.material.map) {
+            resources.add(node.material.map);
+          }
+          resources.add(node.material);
         }
       });
+      for (const resource of resources) {
+        resource.dispose();
+      }
+      resources.clear();
       renderer.dispose();
+      if (!renderer.getContext().isContextLost()) {
+        renderer.forceContextLoss();
+      }
     },
-    draw,
+    focus: (label: string | null) => input?.focus(label),
+    sync: () => {
+      input?.refresh();
+      draw();
+    },
     zoom: (dir: number) => input?.zoom(dir),
   };
 };
