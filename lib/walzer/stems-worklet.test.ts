@@ -141,6 +141,22 @@ describe("stems worklet", () => {
     expect(engine.live.size).toBe(2 * STEMS);
   });
 
+  it("sets intensity on every live handle during a seek fade", async () => {
+    const engine = createEngine();
+    const processor = await load(engine, "stems");
+    await processor.receive({ type: "play" });
+    await processor.receive({ seconds: 1, type: "seek" });
+    engine.exports.music_intensity.mockClear();
+    await processor.receive({ type: "intensity", value: 0.4 });
+    expect(engine.live.size).toBe(2 * STEMS);
+    expect(engine.exports.music_intensity).toHaveBeenCalledTimes(
+      engine.live.size
+    );
+    for (const handle of engine.live) {
+      expect(engine.exports.music_intensity).toHaveBeenCalledWith(handle, 0.4);
+    }
+  });
+
   it("leaves no engines behind when a seek cannot build its set", async () => {
     const engine = createEngine();
     const processor = await load(engine, "stems");

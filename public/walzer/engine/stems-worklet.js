@@ -73,12 +73,15 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
         break;
       }
       case "seek": {
-        this.seek(data.seconds);
+        this.seek(data.seconds, data.seekId);
         break;
       }
       case "intensity": {
         this.intensity = data.value;
-        for (const record of [...this.active, ...this.retiring]) {
+        for (const record of this.active) {
+          this.engine?.music_intensity(record.handle, data.value);
+        }
+        for (const { record } of this.retiring) {
           this.engine?.music_intensity(record.handle, data.value);
         }
         break;
@@ -303,7 +306,7 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
 
   // A fresh copy of every stem starts at the target, picking up the notes sounding
   // there; the old engines fade out on the same outputs.
-  seek(seconds) {
+  seek(seconds, seekId) {
     if (!(this.engine && this.active.length > 0 && Number.isFinite(seconds))) {
       return;
     }
@@ -332,7 +335,7 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
       this.engine.music_jump(record.handle, frame);
     }
     this.active = next;
-    this.report();
+    this.report(seekId);
   }
 
   render(record, out, frames) {
@@ -364,12 +367,13 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
     record.gain = gain;
   }
 
-  report() {
+  report(seekId) {
     const { loop, seconds } = this.where();
     this.port.postMessage({
       loop,
       playing: this.running && this.gateTarget > 0,
       seconds,
+      seekId,
       time: currentTime,
       type: "position",
     });

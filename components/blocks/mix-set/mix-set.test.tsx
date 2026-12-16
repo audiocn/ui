@@ -16,6 +16,7 @@ interface GraphModule {
 }
 
 interface FakeEngine {
+  position: ReturnType<typeof createFrameEmitter<EnginePosition>>;
   play: ReturnType<typeof vi.fn>;
   pause: ReturnType<typeof vi.fn>;
   seek: ReturnType<typeof vi.fn>;
@@ -276,12 +277,29 @@ describe("MixSet", () => {
     expect(engine().seek).toHaveBeenCalledWith(12);
   });
 
+  it("ignores secondary presses and leaves the fill under the thumb while dragging", async () => {
+    renderMixSet();
+    await pressPlay();
+    await screen.findByRole("button", { name: "Pause" });
+    const slider = screen.getByRole("slider", { name: "Song position" });
+    fireEvent.pointerDown(slider, { button: 2, isPrimary: true, pointerId: 1 });
+    fireEvent.pointerUp(slider, { button: 2, isPrimary: true, pointerId: 1 });
+    expect(engine().seek).not.toHaveBeenCalled();
+    fireEvent.pointerDown(slider, { button: 0, isPrimary: true, pointerId: 1 });
+    fireEvent.change(slider, { target: { value: "20" } });
+    const fill = slider.previousElementSibling?.firstElementChild;
+    const before = fill?.getAttribute("style");
+    expect(before).toContain("scaleX");
+    act(() => engine().position.emit({ loop: 0, playing: true, seconds: 1 }));
+    expect(fill?.getAttribute("style")).toBe(before);
+  });
+
   it("ends a drag that the browser cancels, and seeks again after it", async () => {
     renderMixSet();
     await pressPlay();
     await screen.findByRole("button", { name: "Pause" });
     const slider = screen.getByRole("slider", { name: "Song position" });
-    fireEvent.pointerDown(slider, { pointerId: 1 });
+    fireEvent.pointerDown(slider, { button: 0, isPrimary: true, pointerId: 1 });
     fireEvent.change(slider, { target: { value: "20" } });
     expect(engine().seek).not.toHaveBeenCalled();
     fireEvent.pointerCancel(slider, { pointerId: 1 });
@@ -294,7 +312,7 @@ describe("MixSet", () => {
     await pressPlay();
     await screen.findByRole("button", { name: "Pause" });
     const slider = screen.getByRole("slider", { name: "Song position" });
-    fireEvent.pointerDown(slider, { pointerId: 1 });
+    fireEvent.pointerDown(slider, { button: 0, isPrimary: true, pointerId: 1 });
     fireEvent.change(slider, { target: { value: "30" } });
     fireEvent.lostPointerCapture(slider, { pointerId: 1 });
     expect(engine().seek).toHaveBeenLastCalledWith(30);
