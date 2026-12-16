@@ -22,8 +22,12 @@ const root = process.cwd();
 const outDir = path.join(root, "public/walzer");
 const songsDir = path.join(root, "scripts/walzer/songs");
 const compileScript = path.join(root, "scripts/walzer/compile-song.mts");
-/** Licences that need nothing from us, or only the notices we ship. */
-const ALLOWED_LICENSES = new Set(["CC0-1.0", "Unlicense", "MIT"]);
+/**
+ * Sample licences that need nothing from us. MIT samples (FluidR3 soundfonts) would
+ * need their own notice, which public/walzer/audio does not carry, so they stop the
+ * build until someone adds it on purpose.
+ */
+const ALLOWED_LICENSES = new Set(["CC0-1.0", "Unlicense"]);
 
 const argIndex = process.argv.indexOf("--walzer");
 const walzerDir = path.resolve(
@@ -45,26 +49,16 @@ if (head !== pin.commit) {
   );
 }
 
+// The checkout's own tsx, never one npx might fetch.
+const tsx = path.join(walzerDir, "node_modules/.bin/tsx");
 const compile = (songPath) =>
   JSON.parse(
-    execFileSync("npx", ["tsx", compileScript, walzerDir, songPath], {
+    execFileSync(tsx, [compileScript, walzerDir, songPath], {
       cwd: walzerDir,
       encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
     })
   );
-
-// Only what this script writes: engine/stems-worklet.js is audiocn's own code.
-await Promise.all(
-  ["songs", "audio", "engine/music-engine.wasm"].map((generated) =>
-    rm(path.join(outDir, generated), { force: true, recursive: true })
-  )
-);
-await Promise.all(
-  ["songs", "audio", "engine"].map((dir) =>
-    mkdir(path.join(outDir, dir), { recursive: true })
-  )
-);
 
 const songFiles = await readdir(songsDir);
 /** Sample file name → where it comes from and its licence. */
@@ -119,6 +113,19 @@ const songs = songFiles
   .filter((file) => file.endsWith(".music.js"))
   .toSorted()
   .map(buildSong);
+
+// Every song compiled and passed its checks: only now replace what this script
+// wrote last time. engine/stems-worklet.js is audiocn's own code and stays.
+await Promise.all(
+  ["songs", "audio", "engine/music-engine.wasm"].map((generated) =>
+    rm(path.join(outDir, generated), { force: true, recursive: true })
+  )
+);
+await Promise.all(
+  ["songs", "audio", "engine"].map((dir) =>
+    mkdir(path.join(outDir, dir), { recursive: true })
+  )
+);
 
 const copies = [
   ["public/engine/music-engine.wasm", "engine/music-engine.wasm"],
