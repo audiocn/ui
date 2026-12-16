@@ -10,11 +10,17 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { chromium } from "@playwright/test";
+
+// Next's own image optimizer dependency; loading it through Next keeps it out
+// of this package's dependency list.
+const require = createRequire(import.meta.url);
+const sharp = createRequire(require.resolve("next/package.json"))("sharp");
 
 const root = process.cwd();
 const outputDirectory = path.join(root, "public/og");
@@ -23,6 +29,13 @@ const readmeDirectory = path.join(root, ".github/readme");
 const readmeScale = 2;
 const port = Number(process.env.AUDIOCN_SOCIAL_PORT ?? 3107);
 const verify = process.argv.includes("--verify");
+// --only=id,id captures just those cards and merges them into the manifest,
+// leaving every other card and its image untouched.
+const only = process.argv
+  .find((arg) => arg.startsWith("--only="))
+  ?.slice("--only=".length)
+  .split(",")
+  .filter(Boolean);
 if (!Number.isInteger(port) || port < 1024 || port > 65_535) {
   throw new Error("AUDIOCN_SOCIAL_PORT must be a port between 1024 and 65535.");
 }
@@ -118,11 +131,15 @@ const capture = async (card, deviceScaleFactor = 1) => {
     if (errors.length > 0) {
       throw new Error(`${card.id} failed to render: ${errors.join("; ")}`);
     }
-    const bytes = await page.locator("[data-social-card]").screenshot({
+    const screenshot = await page.locator("[data-social-card]").screenshot({
       animations: "disabled",
       caret: "hide",
       scale: "device",
     });
+    // Chrome favours encoding speed; the same pixels compress to about half.
+    const bytes = await sharp(screenshot)
+      .png({ adaptiveFiltering: true, compressionLevel: 9, effort: 10 })
+      .toBuffer();
     if (
       bytes.readUInt32BE(16) !== 1200 * deviceScaleFactor ||
       bytes.readUInt32BE(20) !== 630 * deviceScaleFactor
@@ -145,9 +162,15 @@ try {
   if (!catalogResponse.ok) {
     throw new Error("Could not read the social card catalog.");
   }
-  const socialCards = await catalogResponse.json();
-  if (!Array.isArray(socialCards) || socialCards.length === 0) {
+  const catalog = await catalogResponse.json();
+  if (!Array.isArray(catalog) || catalog.length === 0) {
     throw new Error("The social card catalog is empty or invalid.");
+  }
+  const socialCards = only
+    ? catalog.filter((card) => only.includes(card.id))
+    : catalog;
+  if (only && socialCards.length !== new Set(only).size) {
+    throw new Error(`--only names an unknown card: ${only.join(", ")}`);
   }
   browser = await chromium.launch({
     // Software rasterization keeps canvas antialiasing identical across captures.
@@ -205,7 +228,7 @@ try {
     }
   }
   const previous = JSON.parse(await readFile(manifestPath, "utf-8"));
-  const manifest = {};
+  const manifest = only ? { ...previous } : {};
   await mkdir(outputDirectory, { recursive: true });
   for (const { bytes, card, filename } of captures) {
     await writeFile(path.join(outputDirectory, filename), bytes);
