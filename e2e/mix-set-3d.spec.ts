@@ -265,10 +265,15 @@ test("recovers graphics in the same mix and leaves fullscreen before docs", asyn
   await canvas.evaluate((node: HTMLCanvasElement) =>
     node.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext()
   );
+  const fit = page.getByRole("button", { name: "Fit" });
+  await expect(page.getByText("Graphics interrupted")).toBeVisible();
+  await expect(fit).toHaveCount(0);
+  await expect(output).toHaveCount(0);
   await page.getByRole("button", { name: "Retry graphics" }).click();
   await expect(canvas).toHaveAttribute("aria-busy", "false", {
     timeout: 20_000,
   });
+  await expect(fit).toBeVisible();
   await expect(page.locator("[data-state=paused]")).toBeVisible();
   await page.getByRole("link", { name: /2D mix set/u }).click();
   await expect(page).toHaveURL("/docs/blocks/mix-set");
