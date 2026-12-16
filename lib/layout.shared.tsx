@@ -24,6 +24,7 @@ export const baseOptions = ({
       : [{ active: "nested-url", text: "Docs", url: "/docs" } as const]),
     { active: "nested-url", text: "Components", url: "/docs/components" },
     { active: "nested-url", text: "Blocks", url: "/docs/blocks" },
+    { active: "nested-url", text: "Labs", url: "/labs" },
     ...(docs
       ? []
       : [
