@@ -16,6 +16,14 @@ const nextConfig: NextConfig = {
       "./lib/**/*",
     ],
   },
+  redirects: () =>
+    Promise.resolve([
+      {
+        destination: "/labs/mixing-desk",
+        permanent: true,
+        source: "/mix-set-3d",
+      },
+    ]),
   // Serves the Markdown twin of a docs page at `<page>.md`, for AI agents.
   rewrites: () =>
     Promise.resolve([

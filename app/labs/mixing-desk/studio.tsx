@@ -256,7 +256,7 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
             />
           ))}
         </div>
-        <p>audiocn &nbsp; / &nbsp; 3D mixing desk</p>
+        <p>audiocn &nbsp; / &nbsp; Labs · Experimental 3D mixing desk</p>
         <h1>{song.title}</h1>
         <button type="button" onClick={enter}>
           Enter <span>↗</span>

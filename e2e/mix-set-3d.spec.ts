@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const path = "/mix-set-3d";
+const path = "/labs/mixing-desk";
 test.use({
   launchOptions: { args: ["--enable-unsafe-swiftshader"] },
   viewport: { height: 962, width: 1650 },
