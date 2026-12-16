@@ -25,35 +25,59 @@ const fakeBufferSource = () => ({
   stop: vi.fn(),
 });
 
+/** Makes a node and keeps it in `list`, for tests to inspect. */
+const kept =
+  <T>(list: T[], make: () => T) =>
+  () => {
+    const node = make();
+    list.push(node);
+    return node;
+  };
+
 /**
  * Just enough of an AudioContext for hooks that build graphs: every node
- * records connect/disconnect, and gains and buffer sources are kept in
- * `gains` and `sources` for inspection.
+ * records connect/disconnect, and gains, buffer sources, analysers, filters,
+ * compressors and panners are kept in lists of those names for inspection.
  */
 export const createFakeAudioContext = () => {
   const clock = { now: 0 };
   const gains: ReturnType<typeof fakeGain>[] = [];
   const sources: ReturnType<typeof fakeBufferSource>[] = [];
   const fakeGain = () => ({ ...fakeNode(), gain: fakeParam() });
+  const fakeAnalyser = () => ({
+    ...fakeNode(),
+    fftSize: 2048,
+    get frequencyBinCount(): number {
+      return this.fftSize / 2;
+    },
+    getFloatFrequencyData: vi.fn(),
+    getFloatTimeDomainData: vi.fn(),
+    smoothingTimeConstant: 0,
+  });
+  const fakeFilter = () => ({
+    ...fakeNode(),
+    Q: fakeParam(1),
+    frequency: fakeParam(350),
+    gain: fakeParam(0),
+    type: "lowpass" as BiquadFilterType,
+  });
+  const fakeCompressor = () => ({
+    ...fakeNode(),
+    attack: fakeParam(0.003),
+    knee: fakeParam(30),
+    ratio: fakeParam(12),
+    release: fakeParam(0.25),
+    threshold: fakeParam(-24),
+  });
+  const fakePanner = () => ({ ...fakeNode(), pan: fakeParam(0) });
+  const analysers: ReturnType<typeof fakeAnalyser>[] = [];
+  const filters: ReturnType<typeof fakeFilter>[] = [];
+  const compressors: ReturnType<typeof fakeCompressor>[] = [];
+  const panners: ReturnType<typeof fakePanner>[] = [];
   const context = {
     addEventListener: vi.fn(),
-    createAnalyser: () => ({
-      ...fakeNode(),
-      fftSize: 2048,
-      get frequencyBinCount(): number {
-        return this.fftSize / 2;
-      },
-      getFloatFrequencyData: vi.fn(),
-      getFloatTimeDomainData: vi.fn(),
-      smoothingTimeConstant: 0,
-    }),
-    createBiquadFilter: () => ({
-      ...fakeNode(),
-      Q: fakeParam(1),
-      frequency: fakeParam(350),
-      gain: fakeParam(0),
-      type: "lowpass" as BiquadFilterType,
-    }),
+    createAnalyser: kept(analysers, fakeAnalyser),
+    createBiquadFilter: kept(filters, fakeFilter),
     createBuffer: vi.fn(
       (_channels: number, length: number, sampleRate: number) =>
         fakeBuffer(length, sampleRate)
@@ -64,14 +88,7 @@ export const createFakeAudioContext = () => {
       return source;
     },
     createChannelSplitter: () => fakeNode(),
-    createDynamicsCompressor: () => ({
-      ...fakeNode(),
-      attack: fakeParam(0.003),
-      knee: fakeParam(30),
-      ratio: fakeParam(12),
-      release: fakeParam(0.25),
-      threshold: fakeParam(-24),
-    }),
+    createDynamicsCompressor: kept(compressors, fakeCompressor),
     createGain: () => {
       const gain = fakeGain();
       gains.push(gain);
@@ -83,7 +100,7 @@ export const createFakeAudioContext = () => {
       stream: { id: "destination" },
     }),
     createMediaStreamSource: vi.fn(() => fakeNode()),
-    createStereoPanner: () => ({ ...fakeNode(), pan: fakeParam(0) }),
+    createStereoPanner: kept(panners, fakePanner),
     get currentTime() {
       return clock.now;
     },
@@ -94,10 +111,14 @@ export const createFakeAudioContext = () => {
     state: "running" as AudioContextState,
   };
   return {
+    analysers,
     clock,
+    compressors,
     context: context as unknown as AudioContext,
     fake: context,
+    filters,
     gains,
+    panners,
     sources,
   };
 };

@@ -88,6 +88,53 @@ describe("createMixSetGraph", () => {
       0,
       RAMP_SECONDS
     );
+    expect(audio.panners[0].pan.setTargetAtTime).toHaveBeenLastCalledWith(
+      -0.5,
+      0,
+      RAMP_SECONDS
+    );
+  });
+
+  it("silences a muted strip and a muted master", () => {
+    const { audio, engineNode, graph } = setup();
+    graph.connectOutput(engineNode as unknown as AudioNode, 0, "sub");
+    graph.apply({
+      channels: STATE.channels.map((item) =>
+        item.id === "sub" ? { ...item, muted: true } : item
+      ),
+      master: { gainDb: 0, muted: true },
+    });
+    const [, masterFader, , subFader] = audio.gains;
+    expect(subFader.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      0,
+      0,
+      RAMP_SECONDS
+    );
+    expect(masterFader.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      0,
+      0,
+      RAMP_SECONDS
+    );
+  });
+
+  it("rebuilds the song's DC filter, compressor and limiter from its score", () => {
+    const { audio } = setup();
+    const [dc] = audio.filters;
+    expect(dc.type).toBe("highpass");
+    expect(dc.frequency.value).toBe(5);
+    const [compressor, limiter] = audio.compressors;
+    expect(compressor.threshold.value).toBe(-14);
+    expect(compressor.ratio.value).toBe(2.4);
+    expect(compressor.knee.value).toBe(10);
+    expect(compressor.attack.value).toBe(0.02);
+    expect(compressor.release.value).toBe(0.15);
+    expect(limiter.threshold.value).toBe(-1);
+    expect(limiter.ratio.value).toBe(20);
+    // In order: sum, DC filter, compressor, limiter, fader.
+    expect(audio.gains[0].connect).toHaveBeenCalledWith(dc);
+    expect(dc.connect).toHaveBeenCalledWith(compressor);
+    expect(compressor.connect).toHaveBeenCalledWith(limiter);
+    expect(limiter.connect).toHaveBeenCalledWith(audio.gains[1]);
   });
 
   it("silences muted strips and strips a solo leaves out", () => {
@@ -115,13 +162,22 @@ describe("createMixSetGraph", () => {
   });
 
   it("feeds strip and master meters through relays that outlive the graph", () => {
-    const { graph, meters } = setup();
+    const { audio, engineNode, graph, meters } = setup();
     const relay = meters.strip("sub").meter;
-    const listener = vi.fn();
-    const unsubscribe = relay.subscribe(listener);
-    graph.connectOutput({ connect: vi.fn() } as unknown as AudioNode, 0, "sub");
+    // A meter that is already on screen before the engine loads.
+    const unsubscribe = relay.subscribe(vi.fn());
+    const before = audio.analysers.length;
+    graph.connectOutput(engineNode as unknown as AudioNode, 0, "sub");
+    const [panner] = audio.panners;
+    // The strip's stereo tap: a left and a right analyser behind a splitter.
+    expect(audio.analysers.length - before).toBeGreaterThanOrEqual(2);
+    const [sum] = audio.gains;
+    const targets = panner.connect.mock.calls.map(([target]) => target);
+    expect(targets).toContain(sum);
+    expect(targets.some((target) => target !== sum)).toBe(true);
     graph.dispose();
     expect(meters.strip("sub").meter).toBe(relay);
+    expect(panner.disconnect).toHaveBeenCalled();
     unsubscribe();
   });
 
