@@ -132,13 +132,16 @@ const PositionSlider = ({
   useFrameSource(
     mixSet.position,
     (frame: EnginePosition) => {
+      if (dragging.current) {
+        return;
+      }
       const fraction = Math.min(1, frame.seconds / song.seconds);
       if (fillRef.current) {
         fillRef.current.style.transform = `scaleX(${fraction.toFixed(4)})`;
       }
       const input = inputRef.current;
       const nextBeat = Math.floor(frame.seconds / step);
-      if (input && !dragging.current && nextBeat !== beat.current) {
+      if (input && nextBeat !== beat.current) {
         beat.current = nextBeat;
         const { bar, beat: inBar } = barBeatAt(frame.seconds, song);
         input.value = String(nextBeat * step);
@@ -176,6 +179,9 @@ const PositionSlider = ({
     }
   };
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
+    if (event.button !== 0 || !event.isPrimary) {
+      return;
+    }
     dragging.current = true;
     // Capture the pointer, so a release off the slider still ends the drag here.
     event.currentTarget.setPointerCapture?.(event.pointerId);

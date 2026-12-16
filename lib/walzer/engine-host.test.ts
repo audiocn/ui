@@ -250,6 +250,10 @@ describe("loadWalzerEngine", () => {
     expect(engine.getStatus()).toBe("error");
     expect(engine.getError()).toBe("out of memory");
     expect(listener).toHaveBeenCalledTimes(2);
+    engine.play();
+    expect(engine.getStatus()).toBe("playing");
+    expect(engine.getError()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 
   it("merges a burst of seeks into the first and the last", async () => {

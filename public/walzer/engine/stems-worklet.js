@@ -78,7 +78,10 @@ class WalzerStemsProcessor extends AudioWorkletProcessor {
       }
       case "intensity": {
         this.intensity = data.value;
-        for (const record of [...this.active, ...this.retiring]) {
+        for (const record of this.active) {
+          this.engine?.music_intensity(record.handle, data.value);
+        }
+        for (const { record } of this.retiring) {
           this.engine?.music_intensity(record.handle, data.value);
         }
         break;

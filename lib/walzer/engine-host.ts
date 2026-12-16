@@ -439,7 +439,8 @@ export const loadWalzerEngine = async (
     },
     play: () => {
       send(node.port, { type: "play" });
-      if (status === "paused") {
+      if (status === "paused" || status === "error") {
+        failure = null;
         setStatus("playing");
       }
     },
