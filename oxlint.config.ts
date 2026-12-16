@@ -52,6 +52,8 @@ export default defineConfig({
     ".claude/**",
     ".source/**",
     "public/r/**",
+    // Walzer songs kept byte-identical to upstream (lib/walzer/README.md).
+    "scripts/walzer/songs/**",
   ],
   overrides: [
     {

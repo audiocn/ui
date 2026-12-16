@@ -9,6 +9,7 @@ export default defineConfig({
     ".claude/**",
     ".source/**",
     "public/r/**",
+    "scripts/walzer/songs/**",
     "test-results/**",
     "playwright-report/**",
   ],
