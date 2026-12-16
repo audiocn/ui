@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPositionSource,
   loadWalzerEngine,
+  SEEK_INTERVAL_MS,
 } from "@/lib/walzer/engine-host";
 import type { LoadWalzerEngineOptions } from "@/lib/walzer/engine-host";
 import { SONG_FORMAT } from "@/lib/walzer/song";
@@ -82,6 +83,7 @@ const setup = (loadReply: Record<string, unknown> | null) => {
     addEventListener: (_type: string, listener: Listener) => {
       listeners.add(listener);
     },
+    close: vi.fn(),
     listeners,
     postMessage: vi.fn(
       (message: Record<string, unknown>, _transfer?: Transferable[]) => {
@@ -218,10 +220,79 @@ describe("loadWalzerEngine", () => {
       { type: "intensity", value: 1 },
       { type: "pause" },
     ]);
-    expect(engine.getStatus()).toBe("playing");
-    port.receive({ type: "paused" });
+    // Pause shows at once: a suspended context never runs the worklet's fade.
     expect(engine.getStatus()).toBe("paused");
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps play and pause in order however fast they come", async () => {
+    const { context, options } = setup(readyFor("stems"));
+    const engine = await loadWalzerEngine(
+      context as unknown as BaseAudioContext,
+      options
+    );
+    engine.play();
+    engine.pause();
+    engine.play();
+    expect(engine.getStatus()).toBe("playing");
+  });
+
+  it("reports a worklet failure after loading instead of playing on in silence", async () => {
+    const { context, options, port } = setup(readyFor("stems"));
+    const engine = await loadWalzerEngine(
+      context as unknown as BaseAudioContext,
+      options
+    );
+    const listener = vi.fn();
+    engine.subscribeStatus(listener);
+    engine.play();
+    port.receive({ message: "out of memory", type: "error" });
+    expect(engine.getStatus()).toBe("error");
+    expect(engine.getError()).toBe("out of memory");
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("merges a burst of seeks into the first and the last", async () => {
+    vi.useFakeTimers();
+    try {
+      const { context, options, port } = setup(readyFor("stems"));
+      const engine = await loadWalzerEngine(
+        context as unknown as BaseAudioContext,
+        options
+      );
+      for (const seconds of [1, 2, 3, 4, 5]) {
+        engine.seek(seconds);
+      }
+      engine.seek(Number.NaN);
+      const seeks = () =>
+        port.postMessage.mock.calls
+          .map(([message]) => message)
+          .filter((message) => message.type === "seek");
+      expect(seeks()).toEqual([{ seconds: 1, type: "seek" }]);
+      vi.advanceTimersByTime(SEEK_INTERVAL_MS);
+      expect(seeks()).toEqual([
+        { seconds: 1, type: "seek" },
+        { seconds: 5, type: "seek" },
+      ]);
+      engine.dispose();
+      engine.seek(6);
+      vi.advanceTimersByTime(SEEK_INTERVAL_MS);
+      expect(seeks()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the worklet's port when disposed", async () => {
+    const { context, options, port } = setup(readyFor("stems"));
+    const engine = await loadWalzerEngine(
+      context as unknown as BaseAudioContext,
+      options
+    );
+    engine.dispose();
+    expect(port.close).toHaveBeenCalled();
+    expect(port.listeners.size).toBe(0);
+    expect(engine.getStatus()).toBe("disposed");
   });
 
   it("rejects with the worklet's error and frees it", async () => {

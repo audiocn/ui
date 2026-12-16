@@ -27,7 +27,13 @@ export const DEFAULT_BUDGET = 0.35;
 const CALIBRATE_SECONDS = 0.5;
 const PROCESSOR = "walzer-stems";
 
-export type EngineStatus = "playing" | "paused" | "disposed";
+export type EngineStatus = "playing" | "paused" | "error" | "disposed";
+
+/**
+ * Seeks closer together than this are merged into one: each seek builds a fresh
+ * engine per stem on the audio thread, so a held arrow key must not ask for dozens.
+ */
+export const SEEK_INTERVAL_MS = 120;
 
 export interface EnginePosition {
   /** Seconds within the loop. */
@@ -56,6 +62,8 @@ export interface WalzerEngine {
   /** The position now, without subscribing. */
   currentPosition: () => EnginePosition;
   getStatus: () => EngineStatus;
+  /** What went wrong after loading, while the status is `error`. */
+  getError: () => string | null;
   subscribeStatus: (listener: () => void) => () => void;
   play: () => void;
   pause: () => void;
@@ -102,30 +110,37 @@ interface PositionMessage {
 type WorkletMessage =
   | ReadyMessage
   | PositionMessage
-  | { type: "paused" }
   | { type: "error"; message: string };
 
-/**
- * Decodes a sample at its own rate, so the engine gets the PCM Walzer would. The
- * browser decodes off the main thread.
- */
-export const decodeWithWebAudio = async (
+const toDecoded = (
   sample: WalzerSample,
-  bytes: ArrayBuffer
-): Promise<DecodedSample> => {
-  const context = new OfflineAudioContext(
-    Math.max(1, sample.channels),
-    Math.max(1, sample.frames),
-    sample.sampleRate
-  );
-  const buffer = await context.decodeAudioData(bytes);
-  return {
-    data: Float32Array.from(buffer.getChannelData(0)),
-    id: sample.id,
-    ...(buffer.numberOfChannels > 1
-      ? { right: Float32Array.from(buffer.getChannelData(1)) }
-      : {}),
-    sampleRate: buffer.sampleRate,
+  buffer: AudioBuffer
+): DecodedSample => ({
+  data: Float32Array.from(buffer.getChannelData(0)),
+  id: sample.id,
+  ...(buffer.numberOfChannels > 1
+    ? { right: Float32Array.from(buffer.getChannelData(1)) }
+    : {}),
+  sampleRate: buffer.sampleRate,
+});
+
+/**
+ * A decoder that decodes each sample at its own rate, so the engine gets the PCM
+ * Walzer would, through one tiny OfflineAudioContext per sample rate (never rendered,
+ * so it holds no audio). The browser decodes off the main thread.
+ */
+export const createWebAudioDecoder = () => {
+  const contexts = new Map<number, OfflineAudioContext>();
+  return async (
+    sample: WalzerSample,
+    bytes: ArrayBuffer
+  ): Promise<DecodedSample> => {
+    let context = contexts.get(sample.sampleRate);
+    if (!context) {
+      context = new OfflineAudioContext(1, 1, sample.sampleRate);
+      contexts.set(sample.sampleRate, context);
+    }
+    return toDecoded(sample, await context.decodeAudioData(bytes));
   };
 };
 
@@ -262,7 +277,7 @@ export const loadWalzerEngine = async (
     intensity = DEFAULT_INTENSITY,
     signal,
     fetch: fetcher = fetch,
-    decode = decodeWithWebAudio,
+    decode = createWebAudioDecoder(),
     compile = compileWasm,
     createNode = createWorkletNode,
   }: LoadWalzerEngineOptions
@@ -299,6 +314,7 @@ export const loadWalzerEngine = async (
 
   const statusListeners = new Set<() => void>();
   let status: EngineStatus = "paused";
+  let failure: string | null = null;
   const setStatus = (next: EngineStatus) => {
     if (next !== status) {
       status = next;
@@ -309,24 +325,32 @@ export const loadWalzerEngine = async (
   };
 
   let position: ReturnType<typeof createPositionSource> | null = null;
+  let loaded = false;
   const ready = Promise.withResolvers<ReadyMessage>();
   const onAbort = () => ready.reject(signal?.reason);
   signal?.addEventListener("abort", onAbort, { once: true });
   const onMessage = ({ data }: MessageEvent<WorkletMessage>) => {
     if (data.type === "ready") {
-      signal?.removeEventListener("abort", onAbort);
       ready.resolve(data);
     } else if (data.type === "error") {
-      ready.reject(new Error(data.message));
+      if (loaded) {
+        // The worklet stopped (a seek that could not build its engines, say): say
+        // so instead of showing Playing over silence.
+        failure = data.message;
+        setStatus("error");
+      } else {
+        ready.reject(new Error(data.message));
+      }
     } else if (data.type === "position") {
       position?.report(data);
-    } else if (data.type === "paused" && status === "playing") {
-      setStatus("paused");
     }
   };
   node.port.addEventListener("message", onMessage);
   node.port.start();
-  const detach = () => node.port.removeEventListener("message", onMessage);
+  const detach = () => {
+    node.port.removeEventListener("message", onMessage);
+    signal?.removeEventListener("abort", onAbort);
+  };
 
   const transfer: Transferable[] = [];
   for (const sample of samples) {
@@ -358,38 +382,79 @@ export const loadWalzerEngine = async (
   } catch (error) {
     send(node.port, { type: "dispose" });
     detach();
+    node.port.close();
     throw error;
   }
+  signal?.removeEventListener("abort", onAbort);
+  loaded = true;
   const clock = createPositionSource(
     () => context.currentTime,
     message.loopSeconds || song.seconds
   );
   position = clock;
 
+  // Seeks are merged: the first goes at once, later ones within SEEK_INTERVAL_MS
+  // wait and only the last target is sent.
+  let lastSeekAt = Number.NEGATIVE_INFINITY;
+  let pendingSeek: number | null = null;
+  let seekTimer: ReturnType<typeof setTimeout> | null = null;
+  const flushSeek = () => {
+    seekTimer = null;
+    if (pendingSeek === null || status === "disposed") {
+      return;
+    }
+    send(node.port, { seconds: pendingSeek, type: "seek" });
+    pendingSeek = null;
+    lastSeekAt = Date.now();
+  };
+
   return {
     costs: message.costs,
     currentPosition: () => ({ ...clock.read() }),
     dispose: () => {
+      if (seekTimer) {
+        clearTimeout(seekTimer);
+        seekTimer = null;
+      }
       send(node.port, { type: "dispose" });
       detach();
+      node.port.close();
       node.disconnect();
       clock.stop();
       setStatus("disposed");
     },
+    getError: () => failure,
     getStatus: () => status,
     layout: message.layout,
     node,
     outputs: layoutOutputs(song, message.layout),
+    // Play and pause show at once. The worklet fades over 10 ms, and a context the
+    // browser keeps suspended never runs it at all, so waiting on it would leave the
+    // button stuck.
     pause: () => {
       send(node.port, { type: "pause" });
+      if (status === "playing") {
+        setStatus("paused");
+      }
     },
     play: () => {
       send(node.port, { type: "play" });
-      setStatus("playing");
+      if (status === "paused") {
+        setStatus("playing");
+      }
     },
     position: clock.source,
     seek: (seconds: number) => {
-      send(node.port, { seconds, type: "seek" });
+      if (!Number.isFinite(seconds)) {
+        return;
+      }
+      pendingSeek = seconds;
+      const wait = lastSeekAt + SEEK_INTERVAL_MS - Date.now();
+      if (wait <= 0) {
+        flushSeek();
+      } else {
+        seekTimer ??= setTimeout(flushSeek, wait);
+      }
     },
     setIntensity: (value: number) => {
       send(node.port, {
