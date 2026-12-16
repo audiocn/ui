@@ -280,6 +280,20 @@ test("recovers graphics in the same mix and leaves fullscreen before docs", asyn
   expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
 });
 
+test("shows no pan or zoom controls when the song fails to load", async ({
+  page,
+}) => {
+  await page.route("**/walzer/**", (route) => route.abort());
+  await page.goto(path);
+  await page.getByRole("button", { name: /Enter/u }).click();
+  await expect(page.locator("[data-state=error]")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator("main canvas")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Fit" })).toHaveCount(0);
+  await expect(page.locator("main output")).toHaveCount(0);
+});
+
 test("offers the docs mix without WebGL", async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;

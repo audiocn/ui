@@ -349,7 +349,7 @@ const Session = ({ reset }: { reset: () => void }) => {
           </p>
         ) : null}
         {/* The pan/zoom hint and zoom buttons have nothing to act on without a desk. */}
-        {graphics === "lost" ? null : (
+        {ready ? (
           <>
             <div className={styles.tools}>
               <button
@@ -372,7 +372,7 @@ const Session = ({ reset }: { reset: () => void }) => {
             </div>
             <output ref={output} />
           </>
-        )}
+        ) : null}
       </div>
     </>
   );
