@@ -14,6 +14,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 
 import type { MixSet } from "@/components/blocks/mix-set/use-mix-set";
 import { dbToLevel } from "@/lib/audio/decibels";
+import { formatClock } from "@/lib/mix-set/controls";
 
 import type { Bindings, Range, Switch } from "./controls";
 import { taper } from "./controls";
@@ -84,7 +85,8 @@ export const makeHardware = (
   root: Group,
   mix: MixSet,
   read: () => Bindings,
-  canvas: HTMLCanvasElement
+  canvas: HTMLCanvasElement,
+  draw: () => void
 ) => {
   const width = mix.strips.length * pitch + 4.35;
   const center = bay(width);
@@ -173,12 +175,12 @@ export const makeHardware = (
     width + 3,
     height + 3,
     (ctx) => {
-      ctx.shadowBlur = 65;
+      ctx.shadowBlur = 26;
       ctx.shadowColor = "black";
       ctx.fillStyle = "#000d";
       ctx.fillRect(-width / 2, -height / 2, width, height);
     },
-    60
+    24
   );
   plate(root, width + 3, height + 3, floorShadow, 0, 0, -0.8);
   const wood = new MeshStandardMaterial({ map: walnut(), roughness: 0.42 });
@@ -253,7 +255,12 @@ export const makeHardware = (
       }
     });
   };
-  const dial = (px: number, y: number, r: number, target: Target) => {
+  const dial = (
+    px: number,
+    y: number,
+    r: number,
+    target: Extract<Target, { read: () => Range }>
+  ) => {
     contact(root, px, y, 3.8 * r, 3.8 * r);
     const node = new Group();
     root.add(node);
@@ -289,7 +296,7 @@ export const makeHardware = (
     drum(r * 0.87, 0.37, 0.025, 0x33_39_40);
     box(node, 0.049, r * 0.79, 0.021, 0.009, amber, 0, r * 0.555, 0.392);
     updates.push(() => {
-      const { value, min, max } = target.read() as Range;
+      const { value, min, max } = target.read();
       node.rotation.z = (0.5 - (value - min) / (max - min)) * Math.PI * 1.5;
     });
   };
@@ -410,7 +417,11 @@ export const makeHardware = (
     key(x + 0.443, -1.309, 0.78, 0.578, () => read().play, "▶", 0x31_ff_ad);
     key(x - 0.443, -2.066, 0.78, 0.578, () => read().prev, "◀◀", amber);
     key(x + 0.443, -2.066, 0.78, 0.578, () => read().next, "▶▶", amber);
-    const seek: Target = { kind: "seek", read: () => read().position };
+    let position = 0;
+    const seek: Target = {
+      kind: "seek",
+      read: () => ({ ...read().position, text: formatClock(position) }),
+    };
     const rail = box(
       root,
       1.84,
@@ -437,6 +448,13 @@ export const makeHardware = (
     targets.set(cursor, seek);
     detach.push(
       mix.position.subscribe(({ seconds }) => {
+        if (seconds === position) {
+          return;
+        }
+        position = seconds;
+        if (!read().play.on) {
+          draw();
+        }
         cursor.position.x =
           x + 1.64 * (Math.min(1, seconds / read().position.max) - 0.5);
       })

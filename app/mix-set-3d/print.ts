@@ -22,7 +22,7 @@ export const print = (
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * density);
   canvas.height = Math.round(h * density);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) {
     throw new Error("Missing texture context");
   }
@@ -109,16 +109,29 @@ const scale = (ctx: CanvasRenderingContext2D, x: number) => {
   }
 };
 const grain = (ctx: CanvasRenderingContext2D) => {
-  const { width, height: h } = ctx.canvas;
-  const image = ctx.getImageData(0, 0, width, h);
-  const { data } = image;
-  for (let i = 0; i < data.length; i += 4) {
-    const noise = (Math.random() - 0.5) * 12;
-    data[i] += noise;
-    data[i + 1] += noise;
-    data[i + 2] += noise;
+  // Tile the finish instead of reading back every pixel of the plate.
+  const tile = document.createElement("canvas");
+  tile.width = 128;
+  tile.height = 128;
+  const paint = tile.getContext("2d");
+  if (!paint) {
+    return;
   }
-  ctx.putImageData(image, 0, 0);
+  const image = paint.createImageData(128, 128);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const n = Math.random() * 255;
+    image.data[i] = n;
+    image.data[i + 1] = n;
+    image.data[i + 2] = n;
+    image.data[i + 3] = 12;
+  }
+  paint.putImageData(image, 0, 0);
+  const pattern = ctx.createPattern(tile, "repeat");
+  if (pattern) {
+    ctx.resetTransform();
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
 };
 export const panel = (width: number, titles: string[]) =>
   print(

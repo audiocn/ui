@@ -9,6 +9,9 @@ export const taper = resolveTaper("audio", -60, 6);
 export const headroom = -2;
 const beat = beatSeconds(song);
 const last = song.seconds - beat;
+// Worklet seeks round to the nearest sample, sometimes just before the beat.
+export const displayedBeat = (seconds: number) =>
+  Math.min(last, Math.floor((seconds + 0.000025) / beat) * beat);
 export const faderDb = (position: number, fine = false) => {
   if (position <= 0) {
     return SILENCE_DB;

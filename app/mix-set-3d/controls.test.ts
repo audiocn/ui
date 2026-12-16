@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { KANAL_FABLE } from "@/lib/mix-set/kanal-fable";
 
 import {
+  displayedBeat,
   faderDb,
   taper,
   rotate,
@@ -32,6 +33,13 @@ describe("desk gestures", () => {
   it("seeks whole beats without crossing the loop boundary", () => {
     expect(seekTime(-1)).toBe(0);
     expect(seekTime(1)).toBeCloseTo(KANAL_FABLE.seconds - 60 / 104);
+  });
+  it("keeps a seek rounded to an audio sample on the intended beat", () => {
+    const secondBar = (4 * 60) / 104;
+    expect(displayedBeat(Math.round(secondBar * 44_100) / 44_100)).toBeCloseTo(
+      secondBar
+    );
+    expect(displayedBeat(secondBar - 0.01)).toBeCloseTo((3 * 60) / 104);
   });
   it("preserves focused keyboard controls and bar shortcuts", () => {
     const slider = document.createElement("input");

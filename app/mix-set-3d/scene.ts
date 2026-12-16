@@ -81,7 +81,11 @@ const controls = (
     draw();
   };
   const magnify = (scale: number) => {
-    zoom = clamp(scale, 0.45, 2.4);
+    zoom = clamp(
+      scale,
+      Math.min(0.45, (11 * camera.aspect) / ((desk.width + 1.4) * 1.12)),
+      2.4
+    );
     fit();
   };
   const wheel = (event: WheelEvent) => {
@@ -195,7 +199,17 @@ const controls = (
   return {
     dispose: () => abort.abort(),
     fit,
-    zoom: (dir: number) => magnify(dir === 0 ? 1 : zoom * 1.25 ** dir),
+    zoom: (dir: number) => {
+      if (dir === 0) {
+        panX = 0;
+        panY = 0;
+        magnify(
+          Math.min(1, (11 * camera.aspect) / ((desk.width + 1.4) * 1.12))
+        );
+        return;
+      }
+      magnify(zoom * 1.25 ** dir);
+    },
   };
 };
 
@@ -259,7 +273,7 @@ export const mount = (
     if (disposed) {
       return;
     }
-    hardware = makeHardware(root, mix, read, canvas);
+    hardware = makeHardware(root, mix, read, canvas, draw);
     for (let i = 0; i < mix.strips.length; i += 1) {
       if (i % 3 === 0) {
         // oxlint-disable-next-line no-await-in-loop -- yield to input between batches of strips
@@ -270,13 +284,30 @@ export const mount = (
       }
       hardware.strip(i);
     }
+    await frame();
+    if (disposed) {
+      return;
+    }
     hardware.master();
+    await frame();
+    if (disposed) {
+      return;
+    }
+    // Submit uploads apart from shader compilation and the first visible frame.
+    root.traverse((node) => {
+      if (node instanceof Mesh && node.material.map) {
+        renderer.initTexture(node.material.map);
+      }
+    });
     await frame();
     if (disposed) {
       return;
     }
     if (renderer.extensions.has("KHR_parallel_shader_compile")) {
       await renderer.compileAsync(scene, camera);
+    } else {
+      renderer.compile(scene, camera);
+      await frame();
     }
     if (disposed) {
       return;

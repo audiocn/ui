@@ -20,7 +20,7 @@ import {
 } from "@/lib/mix-set/controls";
 import { KANAL_FABLE as song } from "@/lib/mix-set/kanal-fable";
 
-import { bindings, headroom, shortcut } from "./controls";
+import { bindings, displayedBeat, headroom, shortcut } from "./controls";
 import type { Range, Switch, Bindings } from "./controls";
 import type { mount } from "./scene";
 
@@ -91,9 +91,7 @@ const Display = ({ mix, desk }: { mix: MixSet; desk: Bindings }) => {
   const [beat, setBeat] = useState(0);
   useEffect(
     () =>
-      mix.position.subscribe(({ seconds }) =>
-        setBeat((Math.floor((seconds * song.bpm) / 60) * 60) / song.bpm)
-      ),
+      mix.position.subscribe(({ seconds }) => setBeat(displayedBeat(seconds))),
     [mix.position]
   );
   return (
@@ -193,7 +191,7 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
     latest.current = { desk, mix };
     scene.current?.draw();
   }, [desk, mix]);
-  const ready = active && Boolean(mix.layout);
+  const ready = active && Boolean(mix.layout) && !mix.error;
   useEffect(() => {
     const node = canvas.current;
     if (!(ready && node)) {
@@ -230,8 +228,8 @@ const Session = ({ reset, fail }: { reset: () => void; fail: () => void }) => {
     };
   }, [ready, fail]);
   const enter = () => {
-    changeFullscreen(true);
     mix.play();
+    changeFullscreen(true);
     setActive(true);
   };
   if (!active) {
@@ -305,7 +303,12 @@ export const Studio = () => {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [session, setSession] = useState(0);
   const reset = useCallback(() => setSession((id) => id + 1), []);
-  const fail = useCallback(() => setAvailable(false), []);
+  const fail = useCallback(() => {
+    if (document.fullscreenElement) {
+      changeFullscreen(false);
+    }
+    setAvailable(false);
+  }, []);
   useEffect(() => {
     const ctx = document.createElement("canvas").getContext("webgl2");
     const id = requestAnimationFrame(() => setAvailable(Boolean(ctx)));
