@@ -728,6 +728,17 @@ describe("PanControl", () => {
       "25% right"
     );
   });
+
+  it("names its slider after the caller's label, so strips can tell pans apart", () => {
+    render(
+      <>
+        <PanControl aria-label="Kick pan" />
+        <PanControl aria-label="Snare pan" />
+      </>
+    );
+    expect(screen.getByRole("slider", { name: "Kick pan" })).toBeVisible();
+    expect(screen.getByRole("slider", { name: "Snare pan" })).toBeVisible();
+  });
 });
 
 describe("MuteToggle", () => {

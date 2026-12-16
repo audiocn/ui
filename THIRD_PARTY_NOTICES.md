@@ -125,3 +125,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
 The GPUI gallery (`gpui/crates/gallery`, also built to WebAssembly for the docs) bundles [DM Sans](https://github.com/googlefonts/dm-fonts), [Outfit](https://github.com/Outfitio/Outfit-Fonts), [Geist Mono](https://github.com/vercel/geist-font) and [Doto](https://github.com/oliverlalan/Doto), each licensed under the SIL Open Font License, Version 1.1. Their copyright notices and licence texts are in `gpui/crates/gallery/assets/fonts/OFL-*.txt`.
+
+## Walzer
+
+`lib/walzer/score.ts` and `lib/walzer/stems.ts` adapt Walzer's Score v2 types and its `waveformStem`, and `public/walzer/engine/stems-worklet.js` adapts its AudioWorklet, from [Walzer](https://github.com/DominikScholz/walzer) at commit `45fb9de26cd9ab716c5fda67b9acb0ff6dddb4ea` (see `lib/walzer/README.md`). `public/walzer/` ships Walzer's engine, the song Kanal (Fable) and its samples with their own notices (see `license.md`).
+
+```text
+MIT License
+
+Copyright (c) 2026 Dominik Scholz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

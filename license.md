@@ -11,3 +11,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ---
 
 `public/sounds/peon-work-work.wav`, the "Work, work" line used by a sound pad on the audiocn.dev home page, is from Warcraft III. Warcraft is a trademark of Blizzard Entertainment, Inc., which owns the recording. It is not covered by the MIT licence above, is not part of the registry, and is not installed by the shadcn CLI.
+
+---
+
+`public/walzer/` holds third-party material for the Mix Set showcase. It is not covered by the MIT licence above, is not part of the registry, and is not installed by the shadcn CLI:
+
+- Walzer's engine (`engine/music-engine.wasm`) and the song Kanal (Fable) (`songs/kanal-fable.json`, compiled from `scripts/walzer/songs/kanal-fable.music.js`) are MIT, Copyright (c) 2026 Dominik Scholz; see `public/walzer/LICENSE.txt`. The engine also contains a port of ZzFX (MIT, Copyright (c) 2019 Frank Force) and permissive Rust crates; see `public/walzer/THIRD_PARTY_NOTICES.txt`.
+- The 16 samples in `public/walzer/audio/` are CC0-1.0 (Sonic Pi, VCSL) or Unlicense (uzu-drumkit); see `public/walzer/audio/SOURCES.txt`.

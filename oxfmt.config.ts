@@ -9,6 +9,9 @@ export default defineConfig({
     ".claude/**",
     ".source/**",
     "public/r/**",
+    // Walzer: upstream songs kept byte-identical, and their compiled output.
+    "scripts/walzer/songs/**",
+    "public/walzer/songs/**",
     "test-results/**",
     "playwright-report/**",
     // The Rust port: checked by its own CI (cargo fmt, clippy); its scripts are dev tools.

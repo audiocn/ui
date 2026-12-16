@@ -1,0 +1,79 @@
+---
+title: Mix Set
+description: Walzer's dark synth song Kanal plays through a console of audiocn strips, one real Web Audio strip per track, into the song's own master.
+full: true
+---
+
+<ComponentPreview className="p-4 sm:p-6" name="mix-set-demo" />
+[Enter the full-screen 3D mixing desk](/labs/mixing-desk)
+
+<Callout title="Not in the registry yet">
+  The mix set is a showcase for now. Its block lives in the audiocn source and
+  joins the registry after launch, once installing its engine and samples is as
+  simple as the other blocks.
+</Callout>
+
+## What it does
+
+- **Plays a real song.** [Walzer](https://github.com/DominikScholz/walzer) renders Kanal (Fable), a B minor dark synth piece at 104 BPM, with its Rust engine on the audio thread. Nothing loads until you press Play: then about 1 MB arrives once, the engine, the score and 16 samples.
+- **One strip per track.** The song is split into ten stems, one engine per track, so the sub, pad, arp, drums, bell and lead each get their own [channel strip](/docs/components/channel-strip): a stereo [level meter](/docs/components/level-meter) on a real analyser tap, a [fader](/docs/components/fader), a [pan control](/docs/components/pan-control), mute and solo. The stems add up to the song exactly.
+- **Fits the device.** Before the first note, the block times the song's busiest half second on the audio thread. A slower device gets four strips, one per layer, or the whole song on one strip.
+- **Intensity.** A [knob](/docs/components/knob) brings the song's layers in and out: the low end first, then the arps, the drums, and the bell and lead.
+- **The song's master.** Strips meet in the song's own compressor and limiter, then a master fader and meter with a clip counter.
+- **Transport.** Play, pause, back to the start, an [LCD display](/docs/components/lcd-display) with the bar and beat, and a position slider you can click, drag or step with the arrow keys.
+
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| <kbd>Space</kbd> | Play or pause, unless a button has focus |
+| <kbd>Home</kbd> | Back to the start, unless a fader has focus |
+| <kbd>[</kbd> and <kbd>]</kbd> | One bar back or forward |
+| Arrow keys on the position slider | One beat; <kbd>Page Up</kbd> and <kbd>Page Down</kbd> step a bar |
+| <kbd>Ctrl</kbd> + arrow keys in the console | Move between strips |
+
+## Usage
+
+```tsx
+import { MixSet } from "@/components/blocks/mix-set/mix-set";
+
+<MixSet persistKey="my-mix" />;
+```
+
+## Props
+
+<PropsTable
+  rows={[
+    [
+      "song",
+      "MixSetSong",
+      "Kanal (Fable)",
+      "The song and how its strips are named. Its compiled score lives in public/walzer/songs.",
+    ],
+    [
+      "layout",
+      '"auto" | "stems" | "groups" | "mix"',
+      '"auto"',
+      "Ten stems, four layers or one mix. Auto times them and keeps the first that fits.",
+    ],
+    [
+      "base",
+      "string",
+      '"/walzer/"',
+      "Where the engine, songs and samples are served.",
+    ],
+    [
+      "persistKey",
+      "string",
+      "—",
+      "Saves faders, pans, mutes and solos to localStorage under this key.",
+    ],
+  ]}
+/>
+
+## Credits and licences
+
+- Music: **Kanal (Fable)** from Walzer by Dominik Scholz, MIT. Walzer's notation draws on the mini-notation of Tidal Cycles.
+- Engine: Walzer's Rust/WASM engine, MIT, with a port of ZzFX (MIT, Frank Force) and permissive Rust crates. See the [licence](/walzer/LICENSE.txt) and [notices](/walzer/THIRD_PARTY_NOTICES.txt).
+- Samples: Sonic Pi drums and a VCSL tubular bell (CC0), and uzu-drumkit (Unlicense). See the [sample sources](/walzer/audio/SOURCES.txt).
+- audiocn uses Walzer at one pinned commit and compiles songs when the site is built, so no Walzer compiler runs in your browser.

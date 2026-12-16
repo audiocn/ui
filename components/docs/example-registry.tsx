@@ -182,6 +182,7 @@ export const examples: Record<string, ComponentType | undefined> = {
   "mic-setup-demo": dynamic(
     () => import("@/components/examples/mic-setup-demo")
   ),
+  "mix-set-demo": dynamic(() => import("@/components/examples/mix-set-demo")),
   "mixer-console": dynamic(() => import("@/components/examples/mixer-console")),
   "mixer-demo": dynamic(() => import("@/components/examples/mixer-demo")),
   "mixer-empty": dynamic(() => import("@/components/examples/mixer-empty")),

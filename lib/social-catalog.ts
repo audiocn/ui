@@ -142,6 +142,7 @@ export const componentPreviews: Record<string, SocialPreviewName | undefined> =
 
 const blockPreviews: Record<string, SocialPreviewName | undefined> = {
   "mic-setup": "mic-setup",
+  "mix-set": "mixer",
   "music-player": "music-player",
   "quick-audio-popover": "quick-popover",
   soundboard: "soundboard",

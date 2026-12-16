@@ -56,6 +56,8 @@ export default defineConfig({
     "gpui/**",
     // Built by `pnpm gpui:build`.
     "public/gpui/**",
+    // Walzer songs kept byte-identical to upstream (lib/walzer/README.md).
+    "scripts/walzer/songs/**",
   ],
   overrides: [
     {
