@@ -73,6 +73,13 @@ const byFile = new Map<string, RegistryItem>(
 export const itemForImportPath = (path: string): RegistryItem | undefined =>
   byFile.get(path);
 
+/**
+ * Blocks documented on the site but held out of the registry until after launch. Their
+ * pages show no install command. The mix set waits on a simple way to install its
+ * engine and samples (components/blocks/mix-set/mix-set.tsx).
+ */
+export const HELD_FROM_REGISTRY: ReadonlySet<string> = new Set(["mix-set"]);
+
 /** Docs sections whose last path segment is a registry item name. */
 const ITEM_SECTIONS = [
   "/docs/components/",

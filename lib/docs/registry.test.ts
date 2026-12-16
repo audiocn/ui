@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RegistryItem } from "@/lib/docs/registry";
 import {
+  HELD_FROM_REGISTRY,
   getRegistryItem,
   importPathFor,
   itemForImportPath,
@@ -13,6 +14,7 @@ import {
   registryItemUrl,
   resolveInstall,
 } from "@/lib/docs/registry";
+import registry from "@/registry.json";
 
 const item = (name: string): RegistryItem => {
   const found = getRegistryItem(name);
@@ -99,6 +101,14 @@ describe("itemForImportPath", () => {
   });
 });
 
+describe("HELD_FROM_REGISTRY", () => {
+  it("keeps held blocks out of registry.json until launch", () => {
+    for (const name of HELD_FROM_REGISTRY) {
+      expect(registry.items.some((entry) => entry.name === name)).toBe(false);
+    }
+  });
+});
+
 describe("registryItemForPath", () => {
   it("matches only the sections whose pages document an item", () => {
     expect(registryItemForPath("/docs/components/knob")?.name).toBe("knob");
@@ -115,7 +125,8 @@ describe("registryItemForPath", () => {
     for (const section of SECTIONS) {
       for (const slug of pageSlugs(section)) {
         const found = registryItemForPath(`/docs/${section}/${slug}`);
-        expect(found?.name, `/docs/${section}/${slug}`).toBe(slug);
+        const expected = HELD_FROM_REGISTRY.has(slug) ? undefined : slug;
+        expect(found?.name, `/docs/${section}/${slug}`).toBe(expected);
       }
     }
   });
