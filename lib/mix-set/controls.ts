@@ -1,6 +1,7 @@
 // The mix set's controls as plain functions: how a control's value becomes an engine
 // or graph parameter, how the position reads, and which keys do what. No audio here.
-import type { MixerChannelInit } from "@/hooks/use-mixer";
+import { isChannelAudible } from "@/hooks/use-mixer";
+import type { MixerChannelInit, MixerState } from "@/hooks/use-mixer";
 import type { StemLayout } from "@/lib/walzer/stems";
 
 export interface MixSetTrack {
@@ -66,6 +67,29 @@ export const stripsFor = (
   }));
 };
 
+/** The layout shown before the engine picks one: a forced layout, or stems for auto. */
+export const initialLayout = (layout: StemLayout | "auto"): StemLayout =>
+  layout === "auto" ? "stems" : layout;
+
+/**
+ * The mixer's state for the strips on screen. The mixer keeps a channel for every
+ * strip of every layout, so a solo left on a hidden strip (from before the engine
+ * chose fewer strips, or from a saved mix) must not silence the ones you can see.
+ */
+export const scopeMixerState = (
+  state: MixerState,
+  ids: readonly string[]
+): MixerState => ({
+  ...state,
+  channels: state.channels.filter((channel) => ids.includes(channel.id)),
+});
+
+/** Silenced only because another strip on screen is soloed. */
+export const isStripDimmed = (scoped: MixerState, id: string): boolean => {
+  const channel = scoped.channels.find((item) => item.id === id);
+  return Boolean(channel && !channel.muted && !isChannelAudible(scoped, id));
+};
+
 /** One mixer channel for every strip any layout can show. */
 export const mixerChannelsFor = (song: MixSetSong): MixerChannelInit[] => [
   ...song.tracks.map(({ id }) => ({ id })),
@@ -94,8 +118,14 @@ export const barBeatAt = (
   seconds: number,
   song: Pick<MixSetSong, "bpm" | "beatsPerBar" | "bars">
 ): BarBeat => {
-  const beats = Math.max(0, Math.floor(seconds / beatSeconds(song) + 1e-6));
-  const bar = Math.min(song.bars - 1, Math.floor(beats / song.beatsPerBar));
+  const lastBeat = song.bars * song.beatsPerBar - 1;
+  // The last beat holds right up to the wrap, so the display never flashes the
+  // next bar's first beat before it shows bar 1 again.
+  const beats = Math.min(
+    lastBeat,
+    Math.max(0, Math.floor(seconds / beatSeconds(song) + 1e-6))
+  );
+  const bar = Math.floor(beats / song.beatsPerBar);
   return { bar: bar + 1, beat: (beats % song.beatsPerBar) + 1 };
 };
 
@@ -177,19 +207,47 @@ const KEY_ACTIONS: Record<string, MixSetAction> = {
   "]": "next-bar",
 };
 
+export interface ShortcutModifiers {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey?: boolean;
+  /** True for a key held down: it repeats steps, but never toggles. */
+  repeat?: boolean;
+}
+
+/** Keys typed as characters, which AltGr layouts reach with Alt or Ctrl+Alt. */
+const CHARACTER_KEYS = new Set(["[", "]"]);
+
+const modifiersAllow = (key: string, modifiers: ShortcutModifiers) => {
+  if (modifiers.metaKey) {
+    return false;
+  }
+  if (CHARACTER_KEYS.has(key)) {
+    // AltGr arrives as Alt (macOS) or Ctrl+Alt (Windows, Linux); plain Ctrl is a
+    // browser shortcut.
+    return !modifiers.ctrlKey || modifiers.altKey;
+  }
+  // Shift+Space scrolls up; leave it, and any other chord, to the browser.
+  return !(modifiers.altKey || modifiers.ctrlKey || modifiers.shiftKey);
+};
+
 /**
  * The mix set's shortcut for a key, or null. Space plays and pauses, Home goes back to
  * the start, [ and ] step a bar. A key the focused control uses itself stays that
  * control's: typing in a field, Space on a button, Home on a fader. Space on a fader
- * still plays, as in a desk.
+ * still plays, as in a desk. Holding Space or Home does not repeat them.
  */
 export const shortcutFor = (
   key: string,
   target: ShortcutTarget,
-  modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }
+  modifiers: ShortcutModifiers
 ): MixSetAction => {
   const action = KEY_ACTIONS[key] ?? null;
-  if (!action || modifiers.altKey || modifiers.ctrlKey || modifiers.metaKey) {
+  if (!(action && modifiersAllow(key, modifiers))) {
+    return null;
+  }
+  if (modifiers.repeat && (action === "toggle" || action === "stop")) {
     return null;
   }
   const inputRole =
