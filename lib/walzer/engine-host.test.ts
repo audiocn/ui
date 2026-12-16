@@ -216,7 +216,7 @@ describe("loadWalzerEngine", () => {
       .map(([message]) => message);
     expect(sent).toEqual([
       { type: "play" },
-      { seconds: 12.5, type: "seek" },
+      { seconds: 12.5, seekId: 1, type: "seek" },
       { type: "intensity", value: 1 },
       { type: "pause" },
     ]);
@@ -268,16 +268,22 @@ describe("loadWalzerEngine", () => {
         engine.seek(seconds);
       }
       engine.seek(Number.NaN);
+      port.receive({ ...report(1, 0), seekId: 1 });
+      expect(engine.currentPosition().seconds).toBe(5);
       const seeks = () =>
         port.postMessage.mock.calls
           .map(([message]) => message)
           .filter((message) => message.type === "seek");
-      expect(seeks()).toEqual([{ seconds: 1, type: "seek" }]);
+      expect(seeks()).toEqual([{ seconds: 1, seekId: 1, type: "seek" }]);
       vi.advanceTimersByTime(SEEK_INTERVAL_MS);
       expect(seeks()).toEqual([
-        { seconds: 1, type: "seek" },
-        { seconds: 5, type: "seek" },
+        { seconds: 1, seekId: 1, type: "seek" },
+        { seconds: 5, seekId: 5, type: "seek" },
       ]);
+      port.receive(report(1.1, 0));
+      expect(engine.currentPosition().seconds).toBe(5);
+      port.receive({ ...report(3, 0, false), seekId: 5 });
+      expect(engine.currentPosition().seconds).toBe(3);
       engine.dispose();
       engine.seek(6);
       vi.advanceTimersByTime(SEEK_INTERVAL_MS);

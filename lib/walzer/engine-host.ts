@@ -100,6 +100,7 @@ interface ReadyMessage {
 
 interface PositionMessage {
   type: "position";
+  seekId?: number;
   seconds: number;
   loop: number;
   playing: boolean;
@@ -325,6 +326,10 @@ export const loadWalzerEngine = async (
   };
 
   let position: ReturnType<typeof createPositionSource> | null = null;
+  // Step from the requested playhead until the audio thread confirms that seek.
+  // Earlier reports (even confirmations of earlier seeks) can still be in flight.
+  let seekId = 0;
+  let target: number | null = null;
   let loaded = false;
   const ready = Promise.withResolvers<ReadyMessage>();
   const onAbort = () => ready.reject(signal?.reason);
@@ -336,12 +341,16 @@ export const loadWalzerEngine = async (
       if (loaded) {
         // The worklet stopped (a seek that could not build its engines, say): say
         // so instead of showing Playing over silence.
+        target = null;
         failure = data.message;
         setStatus("error");
       } else {
         ready.reject(new Error(data.message));
       }
     } else if (data.type === "position") {
+      if (data.seekId === seekId) {
+        target = null;
+      }
       position?.report(data);
     }
   };
@@ -396,21 +405,22 @@ export const loadWalzerEngine = async (
   // Seeks are merged: the first goes at once, later ones within SEEK_INTERVAL_MS
   // wait and only the last target is sent.
   let lastSeekAt = Number.NEGATIVE_INFINITY;
-  let pendingSeek: number | null = null;
   let seekTimer: ReturnType<typeof setTimeout> | null = null;
   const flushSeek = () => {
     seekTimer = null;
-    if (pendingSeek === null || status === "disposed") {
+    if (target === null || status === "disposed") {
       return;
     }
-    send(node.port, { seconds: pendingSeek, type: "seek" });
-    pendingSeek = null;
+    send(node.port, { seconds: target, seekId, type: "seek" });
     lastSeekAt = Date.now();
   };
 
   return {
     costs: message.costs,
-    currentPosition: () => ({ ...clock.read() }),
+    currentPosition: () => {
+      const frame = clock.read();
+      return { ...frame, seconds: target ?? frame.seconds };
+    },
     dispose: () => {
       if (seekTimer) {
         clearTimeout(seekTimer);
@@ -449,9 +459,13 @@ export const loadWalzerEngine = async (
       if (!Number.isFinite(seconds)) {
         return;
       }
-      pendingSeek = seconds;
+      target = seconds;
+      seekId += 1;
       const wait = lastSeekAt + SEEK_INTERVAL_MS - Date.now();
       if (wait <= 0) {
+        if (seekTimer) {
+          clearTimeout(seekTimer);
+        }
         flushSeek();
       } else {
         seekTimer ??= setTimeout(flushSeek, wait);
