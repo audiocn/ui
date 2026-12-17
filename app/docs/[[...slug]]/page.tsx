@@ -8,7 +8,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PageActions } from "@/components/docs/page-actions";
-import { buildCompactPrompt, markdownUrlFor } from "@/lib/docs/ai-prompt";
+import {
+  buildCompactPrompt,
+  buildGpuiCompactPrompt,
+  markdownUrlFor,
+} from "@/lib/docs/ai-prompt";
+import { GPUI_BASE, frameworkOf, twinPath } from "@/lib/docs/framework";
+import { gpuiSourceUrl } from "@/lib/docs/gpui-source";
 import {
   registryItemForPath,
   registryItemPath,
@@ -32,13 +38,32 @@ const Page = async ({ params }: PageProps) => {
   }
 
   const MdxContent = page.data.body;
-  const item = registryItemForPath(page.url);
+  const gpui = frameworkOf(page.url) === "gpui";
+  // A GPUI page gets the same actions as its React twin, for the Rust crate.
+  const item = registryItemForPath(
+    gpui ? twinPath(page.url, "react") : page.url
+  );
+  // Served by this site (`app/gpui-source`), so it works while the repo is private.
+  const gpuiSource = gpui ? gpuiSourceUrl(page.url) : undefined;
 
   return (
     <DocsPage full={page.data.full} toc={page.data.toc}>
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
-      {item && (
+      {item && gpuiSource && (
+        <PageActions
+          compactPrompt={buildGpuiCompactPrompt({
+            pathname: page.url,
+            title: page.data.title,
+          })}
+          installCommand="cargo add audiocn"
+          language="rust"
+          markdownUrl={markdownUrlFor(page.url)}
+          sourceUrl={gpuiSource}
+          title={page.data.title}
+        />
+      )}
+      {item && !gpui && (
         <PageActions
           compactPrompt={buildCompactPrompt({
             name: item.name,
@@ -74,9 +99,15 @@ export const generateMetadata = async ({
   const isReactExample =
     page.url.startsWith("/docs/components/") ||
     page.url.startsWith("/docs/blocks/");
-  const defaultTitle = isReactExample
-    ? `${page.data.title} for React`
-    : page.data.title;
+  const isGpuiExample =
+    page.url.startsWith(`${GPUI_BASE}/components/`) ||
+    page.url.startsWith(`${GPUI_BASE}/blocks/`);
+  let defaultTitle = page.data.title;
+  if (isReactExample) {
+    defaultTitle = `${page.data.title} for React`;
+  } else if (isGpuiExample) {
+    defaultTitle = `${page.data.title} for GPUI`;
+  }
 
   return getPageMetadata({
     description: page.data.seoDescription ?? page.data.description,

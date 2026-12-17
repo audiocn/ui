@@ -124,6 +124,8 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+The GPUI gallery (`gpui/crates/gallery`, also built to WebAssembly for the docs) bundles [DM Sans](https://github.com/googlefonts/dm-fonts), [Outfit](https://github.com/Outfitio/Outfit-Fonts), [Geist Mono](https://github.com/vercel/geist-font) and [Doto](https://github.com/oliverlalan/Doto), each licensed under the SIL Open Font License, Version 1.1. Their copyright notices and licence texts are in `gpui/crates/gallery/assets/fonts/OFL-*.txt`.
+
 ## Walzer
 
 `lib/walzer/score.ts` and `lib/walzer/stems.ts` adapt Walzer's Score v2 types and its `waveformStem`, and `public/walzer/engine/stems-worklet.js` adapts its AudioWorklet, from [Walzer](https://github.com/DominikScholz/walzer) at commit `45fb9de26cd9ab716c5fda67b9acb0ff6dddb4ea` (see `lib/walzer/README.md`). `public/walzer/` ships Walzer's engine, the song Kanal (Fable) and its samples with their own notices (see `license.md`).
