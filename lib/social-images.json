@@ -7,6 +7,14 @@
     "alt": "audiocn contributors: a mixer and its controls, built together in the open.",
     "url": "/og/contributors-9c31a6032c02.png"
   },
+  "/labs": {
+    "alt": "audiocn Labs: close-up of the 3D mixing desk, with the Kanal (Fable) display, VU meters, intensity knob and transport above lit channel meters.",
+    "url": "/og/labs-45a547611d8d.png"
+  },
+  "/labs/mixing-desk": {
+    "alt": "The audiocn 3D mixing desk mid-mix: ten channel strips with faders at different levels, lit green meters, a master section and a display reading Kanal (Fable).",
+    "url": "/og/labs-mixing-desk-c114cf0c4369.png"
+  },
   "/docs/blocks": {
     "alt": "Blocks — audiocn: a mixer and sound pads composed into an audio console.",
     "url": "/og/blocks-dfd8b4328f90.png"
@@ -14,6 +22,10 @@
   "/docs/blocks/mic-setup": {
     "alt": "Microphone Setup — audiocn: microphone setup with a device selector, preview, gain and level check.",
     "url": "/og/blocks-mic-setup-21d83bbe6414.png"
+  },
+  "/docs/blocks/mix-set": {
+    "alt": "Mix Set — audiocn: a five-channel mixer with meters, faders and mute and solo controls.",
+    "url": "/og/blocks-mix-set-e7f0eb7606bb.png"
   },
   "/docs/blocks/music-player": {
     "alt": "Music Player — audiocn: a complete playlist player with waveform seeking and transport controls.",
@@ -127,6 +139,10 @@
     "alt": "Spectrum — audiocn: a frequency spectrum with axes, grid and peak hold.",
     "url": "/og/components-spectrum-6de53f1c106d.png"
   },
+  "/docs/components/tempo-control": {
+    "alt": "Tempo Control — audiocn: an editable BPM input and a tap tempo button.",
+    "url": "/og/components-tempo-control-8f75a1302020.png"
+  },
   "/docs/components/track-list": {
     "alt": "Track List — audiocn: a track list with active and playing states.",
     "url": "/og/components-track-list-22eedd8f8220.png"
@@ -215,6 +231,10 @@
     "alt": "useSystemAudio — audiocn: system audio settings with capture, volume and a meter.",
     "url": "/og/hooks-use-system-audio-0f6ea0941413.png"
   },
+  "/docs/hooks/use-tap-tempo": {
+    "alt": "useTapTempo — audiocn: an editable BPM input and a tap tempo button.",
+    "url": "/og/hooks-use-tap-tempo-f2ab03e45734.png"
+  },
   "/docs/hooks/use-visibility": {
     "alt": "useVisibility — audiocn: a frequency-band bar visualizer with an active signal.",
     "url": "/og/hooks-use-visibility-b4d005870ea6.png"
@@ -234,17 +254,5 @@
   "/docs/installation": {
     "alt": "Installation — audiocn: level meters, rotary knobs, faders and a waveform.",
     "url": "/og/installation-b954ff0e47d0.png"
-  },
-  "/docs/components/tempo-control": {
-    "alt": "Tempo Control — audiocn: an editable BPM input and a tap tempo button.",
-    "url": "/og/components-tempo-control-8f75a1302020.png"
-  },
-  "/docs/hooks/use-tap-tempo": {
-    "alt": "useTapTempo — audiocn: an editable BPM input and a tap tempo button.",
-    "url": "/og/hooks-use-tap-tempo-f2ab03e45734.png"
-  },
-  "/docs/blocks/mix-set": {
-    "alt": "Mix Set — audiocn: a five-channel mixer with meters, faders and mute and solo controls.",
-    "url": "/og/blocks-mix-set-e7f0eb7606bb.png"
   }
 }

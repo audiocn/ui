@@ -19,7 +19,8 @@ const collectPages = (dir: string, prefix = "/docs"): string[] =>
 export const docsPages = collectPages(
   path.join(process.cwd(), "content/docs")
 ).toSorted();
-export const publicPages = ["/", "/contributors", ...docsPages];
+export const labsPages = ["/labs", "/labs/mixing-desk"];
+export const publicPages = ["/", "/contributors", ...labsPages, ...docsPages];
 /** Pages with their own social image; GPUI pages reuse their React twin's. */
 export const socialPages = publicPages.filter(
   (url) => !url.startsWith("/docs/gpui")

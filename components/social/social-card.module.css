@@ -226,3 +226,66 @@
   display: flex;
   justify-content: space-between;
 }
+
+/* Labs: a real WebGL frame of the desk, which carries its own shading. */
+.preview[data-social-preview="mixing-desk"],
+.preview[data-social-preview="labs"] {
+  height: 100%;
+}
+
+.preview[data-social-preview="mixing-desk"] img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.stage:has(.preview[data-social-preview="labs"]) {
+  padding: 0;
+}
+
+.preview[data-social-preview="labs"] img {
+  height: 100%;
+  object-fit: cover;
+  object-position: 100% 0;
+  width: 100%;
+}
+
+.card[data-social-layout="wide"] {
+  gap: 16px;
+  padding: 36px 56px 32px;
+}
+
+.card[data-social-layout="wide"] .body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card[data-social-layout="wide"] .copy {
+  align-items: baseline;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+/* The header label names the section and the caption credits the music. */
+.card[data-social-layout="wide"] .category,
+.card[data-social-layout="wide"] .footer {
+  display: none;
+}
+
+.card[data-social-layout="wide"] .title {
+  font-size: 52px;
+  white-space: nowrap;
+}
+
+.card[data-social-layout="wide"] .caption {
+  font-size: 20px;
+  text-align: right;
+}
+
+.card[data-social-layout="wide"] .stage {
+  background: none;
+  border: 0;
+  flex: 1;
+  padding: 0;
+}

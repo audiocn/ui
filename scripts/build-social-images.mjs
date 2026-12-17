@@ -23,6 +23,16 @@ const readmeDirectory = path.join(root, ".github/readme");
 const readmeScale = 2;
 const port = Number(process.env.AUDIOCN_SOCIAL_PORT ?? 3107);
 const verify = process.argv.includes("--verify");
+// --only=id,id captures just those cards and merges them into the manifest,
+// leaving every other card and its image untouched.
+const only = process.argv
+  .find((arg) => arg.startsWith("--only="))
+  ?.slice("--only=".length)
+  .split(",")
+  .filter(Boolean);
+if (only?.length === 0) {
+  throw new Error("--only needs at least one card ID, such as --only=home.");
+}
 if (!Number.isInteger(port) || port < 1024 || port > 65_535) {
   throw new Error("AUDIOCN_SOCIAL_PORT must be a port between 1024 and 65535.");
 }
@@ -145,9 +155,15 @@ try {
   if (!catalogResponse.ok) {
     throw new Error("Could not read the social card catalog.");
   }
-  const socialCards = await catalogResponse.json();
-  if (!Array.isArray(socialCards) || socialCards.length === 0) {
+  const catalog = await catalogResponse.json();
+  if (!Array.isArray(catalog) || catalog.length === 0) {
     throw new Error("The social card catalog is empty or invalid.");
+  }
+  const socialCards = only
+    ? catalog.filter((card) => only.includes(card.id))
+    : catalog;
+  if (only && socialCards.length !== new Set(only).size) {
+    throw new Error(`--only names an unknown card: ${only.join(", ")}`);
   }
   browser = await chromium.launch({
     // Software rasterization keeps canvas antialiasing identical across captures.
@@ -205,11 +221,28 @@ try {
     }
   }
   const previous = JSON.parse(await readFile(manifestPath, "utf-8"));
+  const captured = new Map(
+    captures.map(({ card, filename }) => [
+      card.pathname,
+      { alt: card.alt, url: `/og/${filename}` },
+    ])
+  );
+  // --only keeps every other entry. Catalog order keeps a later full run's
+  // manifest diff empty.
+  const kept = only ? previous : {};
   const manifest = {};
+  for (const card of catalog) {
+    const image = captured.get(card.pathname) ?? kept[card.pathname];
+    if (image) {
+      manifest[card.pathname] = image;
+    }
+  }
+  for (const [pathname, image] of Object.entries(kept)) {
+    manifest[pathname] ??= image;
+  }
   await mkdir(outputDirectory, { recursive: true });
-  for (const { bytes, card, filename } of captures) {
+  for (const { bytes, filename } of captures) {
     await writeFile(path.join(outputDirectory, filename), bytes);
-    manifest[card.pathname] = { alt: card.alt, url: `/og/${filename}` };
   }
   for (const { bytes, filename } of readmeCaptures) {
     await writeFile(path.join(readmeDirectory, filename), bytes);

@@ -21,6 +21,7 @@ export const SocialCard = ({ card }: { card: SocialCardDefinition }) => {
       className={styles.card}
       data-social-card={card.id}
       data-social-kind={card.pathname.includes("/hooks/") ? "hook" : "page"}
+      data-social-layout={card.layout}
       data-social-long-title={card.title.length > 24}
       data-social-ready="false"
       data-theme="stone"
@@ -31,7 +32,9 @@ export const SocialCard = ({ card }: { card: SocialCardDefinition }) => {
           <BrandLogo size={36} />
           <span>audiocn</span>
         </div>
-        <span className={styles.headerLabel}>REACT + SHADCN/UI</span>
+        <span className={styles.headerLabel}>
+          {card.label ?? "REACT + SHADCN/UI"}
+        </span>
       </header>
       <div className={styles.body}>
         <div className={styles.copy}>
@@ -47,7 +50,7 @@ export const SocialCard = ({ card }: { card: SocialCardDefinition }) => {
         </figure>
       </div>
       <footer className={styles.footer}>
-        <span>COPY. PASTE. OWN.</span>
+        <span>{card.footer ?? "COPY. PASTE. OWN."}</span>
         <span>audiocn.dev</span>
       </footer>
     </article>
