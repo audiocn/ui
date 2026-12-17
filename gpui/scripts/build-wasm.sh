@@ -29,7 +29,9 @@ if [ -z "${NO_WASM_OPT:-}" ] && wasm-opt --version >/dev/null 2>&1; then
   wasm-opt -Os --enable-bulk-memory --enable-nontrapping-float-to-int --enable-reference-types \
     "$OUT/gallery_bg.wasm" -o "$OUT/gallery_bg.wasm"
 fi
-cp crates/gallery/index.html "$OUT/index.html"
+# Versions gallery.js and its wasm together (index.html loads them with ?v=<hash>).
+BUILD_ID="$(cat "$OUT/gallery.js" "$OUT/gallery_bg.wasm" | sha256sum | cut -c1-12)"
+sed "s/__BUILD__/$BUILD_ID/g" crates/gallery/index.html >"$OUT/index.html"
 # The wasm embeds the gallery's OFL fonts: their notices and licences ship with it.
 mkdir -p "$OUT/licenses"
 cp crates/gallery/assets/fonts/OFL-*.txt "$OUT/licenses/"

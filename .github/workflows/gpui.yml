@@ -95,11 +95,32 @@ jobs:
       # Pinned wasm-bindgen, checksum-verified (gpui/scripts/install-wasm-bindgen.sh).
       - name: Build the gallery for the web
         run: bash gpui/scripts/build-wasm.sh "$RUNNER_TEMP/gpui-demos"
-      # The site loads these from NEXT_PUBLIC_GPUI_DEMO_ROOT; where they are
-      # hosted is a deployment choice, so CI only publishes the bundle.
+      # The site loads these from NEXT_PUBLIC_GPUI_DEMO_ROOT: on Vercel, main's
+      # bundle on GitHub Pages (the pages job below, lib/docs/gpui-demo-root.ts).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gpui-demos
           path: ${{ runner.temp }}/gpui-demos
           if-no-files-found: error
           retention-days: 30
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'audiocn/ui'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/gpui-demos
+
+  pages:
+    name: publish main's demos to GitHub Pages
+    # Only a commit whose Rust checks pass is published.
+    needs: [rust, demos]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'audiocn/ui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
