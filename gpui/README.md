@@ -108,9 +108,11 @@ python3 -m http.server -d target/web      # open /?demo=knob&variant=metal&theme
 `&preset=ocean` applies one of audiocn.dev's colour themes. The docs site embeds one example per
 iframe from wherever `NEXT_PUBLIC_GPUI_DEMO_ROOT` points (an embedded example posts its height to the
 page). `pnpm build` never compiles Rust: CI builds the bundle (the `gpui-demos` artifact of
-`.github/workflows/gpui.yml`), and locally `pnpm gpui:build` writes it to `public/gpui`, viewed with
-`NEXT_PUBLIC_GPUI_DEMO_ROOT=/gpui pnpm dev`. Without a demo root, the GPUI previews say the live demo
-isn't in the build and the Code tab still shows the Rust.
+`.github/workflows/gpui.yml`) and publishes main's to GitHub Pages, where Vercel builds load it from
+unless `NEXT_PUBLIC_GPUI_DEMO_ROOT` says otherwise (`lib/docs/gpui-demo-root.ts`). Locally
+`pnpm gpui:build` writes it to `public/gpui`, viewed with `NEXT_PUBLIC_GPUI_DEMO_ROOT=/gpui pnpm dev`.
+Without a demo root, the GPUI previews say the live demo isn't in the build and the Code tab still
+shows the Rust.
 
 ## Develop
 

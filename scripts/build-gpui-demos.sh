@@ -6,9 +6,11 @@
 #   NEXT_PUBLIC_GPUI_DEMO_ROOT=/gpui pnpm dev     # then view them
 #
 # Opt-in: `pnpm build` never compiles Rust. CI builds the same bundle
-# (.github/workflows/gpui.yml, artifact "gpui-demos"), and a deployment loads it
-# from wherever NEXT_PUBLIC_GPUI_DEMO_ROOT points. Without a demo root the GPUI
-# pages still build; their previews say the live demo isn't available.
+# (.github/workflows/gpui.yml, artifact "gpui-demos") and publishes main's to
+# GitHub Pages; a deployment loads it from wherever NEXT_PUBLIC_GPUI_DEMO_ROOT
+# points (Vercel: GitHub Pages by default, lib/docs/gpui-demo-root.ts). Without a
+# demo root the GPUI pages still build; their previews say the live demo isn't
+# available.
 #
 # Needs rustup (the pinned toolchain in gpui/rust-toolchain.toml installs itself,
 # wasm target included). wasm-bindgen is installed pinned and checksum-verified
