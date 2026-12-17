@@ -90,6 +90,9 @@ const GpuiDemoFrame = ({
       const data = event.data as { type?: string; height?: number };
       if (data?.type === "audiocn-gpui:ready") {
         setStatus("ready");
+      } else if (data?.type === "audiocn-gpui:error") {
+        // The deployed gallery doesn't have this example (or can't draw it).
+        setStatus("failed");
       } else if (
         data?.type === "audiocn-gpui:size" &&
         typeof data.height === "number"
@@ -122,8 +125,7 @@ const GpuiDemoFrame = ({
       style={{ "--gpui-height": `${height}px` } as CSSProperties}
     >
       {status !== "failed" && (
-        // The demo is the gallery's own page; it needs scripts and its origin to load the wasm.
-        // oxlint-disable-next-line react/iframe-missing-sandbox
+        // The demo is the gallery's own page: it needs scripts and its own origin to load the wasm.
         <iframe
           className={cn(
             "absolute inset-0 size-full rounded-xl border-0 transition-opacity duration-300",
@@ -133,6 +135,10 @@ const GpuiDemoFrame = ({
           onError={() => setStatus("failed")}
           onLoad={() => setLoaded(true)}
           ref={frame}
+          // Both together lift the sandbox only for a same-origin demo (a local `/gpui`);
+          // production loads it from GitHub Pages, another origin.
+          // oxlint-disable-next-line react/iframe-missing-sandbox
+          sandbox="allow-scripts allow-same-origin"
           src={src}
           title={`${demo} ${variant} — live GPUI example`}
         />

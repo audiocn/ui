@@ -103,15 +103,16 @@ jobs:
           path: ${{ runner.temp }}/gpui-demos
           if-no-files-found: error
           retention-days: 30
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'audiocn/ui'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ${{ runner.temp }}/gpui-demos
 
   pages:
     name: publish main's demos to GitHub Pages
-    needs: demos
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Only a commit whose Rust checks pass is published.
+    needs: [rust, demos]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'audiocn/ui'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

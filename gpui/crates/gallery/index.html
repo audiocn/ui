@@ -18,17 +18,25 @@
       // ?demo=<slug>&variant=<name>&theme=light|dark (see crates/gallery/src/main.rs).
       const theme = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
       document.body.className = theme;
-      import("./gallery.js")
-        .then((m) => m.default())
+      // scripts/build-wasm.sh stamps __BUILD__ with a hash of gallery.js and its wasm, so a
+      // cached copy of one is never run with a newer other.
+      import("./gallery.js?v=__BUILD__")
+        .then((m) => m.default({ module_or_path: "./gallery_bg.wasm?v=__BUILD__" }))
         .then(() => {
           // scripts/web-shot.mjs waits for this before taking the screenshot.
           window.__galleryReady = true;
           parent.postMessage({ type: "audiocn-gpui:ready" }, "*");
         })
         .catch((error) => {
+          // Also an unknown ?demo= or ?variant=: never a stand-in example.
           console.error(error);
           window.__galleryError = String(error);
-          document.getElementById("fallback").style.display = "flex";
+          const fallback = document.getElementById("fallback");
+          if (/^unknown |needs a demo/.test(window.__galleryError)) {
+            fallback.textContent = "This demo isn't in this build of the gallery.";
+          }
+          fallback.style.display = "flex";
+          parent.postMessage({ type: "audiocn-gpui:error", message: window.__galleryError }, "*");
         });
     </script>
   </body>

@@ -11,14 +11,13 @@
 //! renders one example centred; without `variant` it renders that slug's whole docs page
 //! (no sidebar); without `demo` it shows the sidebar browser. `&preset=ocean` applies one of
 //! audiocn.dev's colour themes. An embedded example posts `{ type: "audiocn-gpui:size", height }`
-//! to its parent whenever its height changes, so the docs site can size the iframe.
+//! to its parent whenever its height changes, so the docs site can size the iframe. A `demo` or
+//! `variant` the gallery doesn't have shows nothing and posts `{ type: "audiocn-gpui:error" }`.
 
 #![cfg_attr(target_family = "wasm", no_main)]
 
 mod demos;
 mod playground;
-
-use std::collections::HashSet;
 
 use audiocn::theme::{ActiveTheme, Theme};
 use gpui::prelude::FluentBuilder as _;
@@ -311,6 +310,41 @@ fn report_height(height: gpui::Pixels) {
 #[cfg(not(target_family = "wasm"))]
 fn report_height(_height: gpui::Pixels) {}
 
+/// Tells the embedding page the example can't be shown, so it stops waiting
+/// and says so (`audiocn-gpui:error`), in place of an empty "ready" box.
+#[cfg(target_family = "wasm")]
+fn report_error(message: &str) {
+    log::error!("{message}");
+    let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
+        return;
+    };
+    let data = js_sys::Object::new();
+    js_sys::Reflect::set(&data, &"type".into(), &"audiocn-gpui:error".into()).ok();
+    js_sys::Reflect::set(&data, &"message".into(), &message.into()).ok();
+    parent.post_message(&data, "*").ok();
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn report_error(message: &str) {
+    log::error!("{message}");
+}
+
+/// Why `?demo=&variant=` names nothing this gallery has. The web build must
+/// refuse it rather than draw another example: the docs load the gallery
+/// deployed from main, which may not have a demo a newer page asks for yet.
+fn request_error(slug: Option<&str>, variant: Option<&str>) -> Option<String> {
+    let demo = match slug {
+        Some(slug) => match demos::find(slug) {
+            Some(demo) => demo,
+            None => return Some(format!("unknown demo: {slug}")),
+        },
+        None if variant.is_some() => return Some("a variant needs a demo".into()),
+        None => return None,
+    };
+    let variant = variant?;
+    (!demo.variants.contains(&variant)).then(|| format!("unknown variant: {}/{variant}", demo.slug))
+}
+
 fn preview_padding(slug: &str) -> gpui::Pixels {
     match slug {
         "system-audio-mixer" => px(24.),
@@ -430,6 +464,9 @@ impl Render for Gallery {
         if let Some(variant) = self.only_variant.clone() {
             let demo = &demos::ALL[self.selected];
             let element = (demo.render)(&variant, window, cx);
+            if element.is_none() {
+                report_error(&format!("{}/{variant} renders nothing", demo.slug));
+            }
             let padding = preview_padding(demo.slug);
             return root
                 .flex()
@@ -542,7 +579,7 @@ fn main() {
 
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub fn start() {
+pub fn start() -> Result<(), wasm_bindgen::JsValue> {
     console_error_panic_hook::set_once();
     gpui_web::init_logging();
 
@@ -556,6 +593,12 @@ pub fn start() {
             .filter(|v| !v.is_empty() && v != "-")
     };
     let slug = get("demo");
+    let variant = get("variant");
+    // Never a stand-in example: index.html shows its fallback and tells the
+    // docs page, which says the demo didn't load.
+    if let Some(error) = request_error(slug.as_deref(), variant.as_deref()) {
+        return Err(error.into());
+    }
     // Single-threaded: no SharedArrayBuffer / COOP+COEP headers needed.
     let platform = std::rc::Rc::new(gpui_web::WebPlatform::new(false));
     run(
@@ -563,7 +606,7 @@ pub fn start() {
         Options {
             sidebar: slug.is_none(),
             slug,
-            variant: get("variant"),
+            variant,
             dark: get("theme").as_deref() == Some("dark"),
             preset: get("preset"),
             playground: params
@@ -573,6 +616,7 @@ pub fn start() {
             title: "audiocn · GPUI".into(),
         },
     );
+    Ok(())
 }
 
 fn run(app: gpui::Application, options: Options) {
@@ -589,11 +633,11 @@ fn run(app: gpui::Application, options: Options) {
         .as_deref()
         .and_then(|s| demos::ALL.iter().position(|d| d.slug == s))
         .unwrap_or(0);
-    let unknown: HashSet<_> = slug.iter().filter(|s| demos::find(s).is_none()).collect();
-    if !unknown.is_empty() {
-        log::error!("unknown demo: {unknown:?}");
+    // Natively, say so and show the first page; the web build never gets here.
+    if let Some(error) = request_error(slug.as_deref(), variant.as_deref()) {
+        log::error!("{error}");
         #[cfg(not(target_family = "wasm"))]
-        eprintln!("unknown demo: {unknown:?}");
+        eprintln!("{error}");
     }
 
     app.run(move |cx: &mut App| {
@@ -646,4 +690,66 @@ fn run(app: gpui::Application, options: Options) {
         .expect("failed to open window");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_error_refuses_what_the_gallery_does_not_have() {
+        assert_eq!(request_error(None, None), None);
+        assert_eq!(request_error(Some("track-list"), None), None);
+        assert_eq!(request_error(Some("track-list"), Some("default")), None);
+        assert_eq!(
+            request_error(Some("definitely-not-a-demo"), None).as_deref(),
+            Some("unknown demo: definitely-not-a-demo")
+        );
+        assert_eq!(
+            request_error(Some("track-list"), Some("nope")).as_deref(),
+            Some("unknown variant: track-list/nope")
+        );
+        assert!(request_error(None, Some("default")).is_some());
+    }
+
+    /// Every `<GpuiExample demo=".." variant="..">` on the GPUI docs pages.
+    fn docs_examples() -> Vec<(String, String)> {
+        fn attr(tag: &str, name: &str) -> Option<String> {
+            let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+            let len = tag[start..].find('"')?;
+            Some(tag[start..start + len].to_string())
+        }
+        fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "mdx") {
+                    let page = std::fs::read_to_string(&path).unwrap();
+                    for (index, _) in page.match_indices("<GpuiExample") {
+                        let tag = &page[index..];
+                        let tag = &tag[..tag.find("/>").unwrap_or(tag.len())];
+                        let demo = attr(tag, "demo").expect("GpuiExample without demo");
+                        let variant = attr(tag, "variant").unwrap_or_else(|| "default".into());
+                        out.push((demo, variant));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/docs/gpui"),
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn every_docs_example_is_in_the_gallery() {
+        let examples = docs_examples();
+        assert!(examples.len() > 90, "found {} examples", examples.len());
+        for (demo, variant) in examples {
+            assert_eq!(request_error(Some(&demo), Some(&variant)), None);
+        }
+    }
 }

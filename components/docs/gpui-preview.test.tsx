@@ -103,6 +103,30 @@ describe("GpuiPreview", () => {
     expect(screen.getByText(/didn't load/u)).toBeInTheDocument();
   });
 
+  it("says the demo didn't load as soon as the gallery reports an error", () => {
+    render(<GpuiPreview demo="not-deployed-yet" demoRoot="/gpui" />);
+    const iframe = frame();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { message: "unknown demo", type: "audiocn-gpui:error" },
+          source: iframe?.contentWindow ?? null,
+        })
+      );
+    });
+    expect(box()).toHaveAttribute("data-status", "failed");
+    expect(frame()).toBeNull();
+    expect(screen.getByText(/didn't load/u)).toBeInTheDocument();
+  });
+
+  it("sandboxes the demo to scripts and its own origin", () => {
+    render(<GpuiPreview demo="knob" demoRoot="https://demos.example/ui" />);
+    expect(frame()).toHaveAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin"
+    );
+  });
+
   it("ignores messages from other frames", () => {
     render(<GpuiPreview demo="knob" demoRoot="/gpui" />);
     act(() => {
