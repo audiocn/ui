@@ -119,12 +119,13 @@ describe("GpuiPreview", () => {
     expect(screen.getByText(/didn't load/u)).toBeInTheDocument();
   });
 
-  it("sandboxes the demo to scripts and its own origin", () => {
+  it("sandboxes the demo to scripts and its own origin, and lets it take focus", () => {
     render(<GpuiPreview demo="knob" demoRoot="https://demos.example/ui" />);
     expect(frame()).toHaveAttribute(
       "sandbox",
       "allow-scripts allow-same-origin"
     );
+    expect(frame()).toHaveAttribute("allow", "focus-without-user-activation");
   });
 
   it("ignores messages from other frames", () => {

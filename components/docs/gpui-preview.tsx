@@ -127,6 +127,8 @@ const GpuiDemoFrame = ({
       {status !== "failed" && (
         // The demo is the gallery's own page: it needs scripts and its own origin to load the wasm.
         <iframe
+          // A sandboxed demo that focuses itself is otherwise a console error.
+          allow="focus-without-user-activation"
           className={cn(
             "absolute inset-0 size-full rounded-xl border-0 transition-opacity duration-300",
             ready ? "opacity-100" : "opacity-0"
