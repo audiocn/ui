@@ -185,7 +185,12 @@ A meter with a `source` stops reading it while it is scrolled out of view or hid
       '"peak"',
       "How the meter moves.",
     ],
-    ["taper", '"linear" | "audio" | Taper', '"linear"', "Scale law."],
+    [
+      "taper",
+      '"linear" | "audio" | "vu" | Taper',
+      '"linear"',
+      "Scale law. vu is linear in amplitude, like a VU meter.",
+    ],
     [
       "orientation",
       '"horizontal" | "vertical"',
